@@ -62,7 +62,7 @@ these tools.
 - [ohgi](https://github.com/taisukey/ohgi) — fan-shaped hierarchy diagrams
 - [holon](https://github.com/taisukey/holon) — nested zoom for hierarchies
 
-One grammar, several readers. The readers now include agents.
+One grammar, several readers — now including agents.
 
 Not an all-in-one charting library — a craftsman's toolbox. Each tool
 does one job, shares the same steel (the grammar), and adding a tool
