@@ -1,0 +1,80 @@
+# keifu-mcp
+
+An MCP server for [keifu](https://github.com/taisukey/keifu) lineage data.
+Agents ask the lineage instead of driving a screen.
+
+keifu declares a lineage — a bill of materials, a family tree, a
+dependency graph — as one JSON file. keifu-tui lets a human check it in
+the terminal. keifu-mcp opens the same data to AI agents through the
+Model Context Protocol: eleven read-only tools, answers with evidence
+(depth and the edges they came through), no write verbs, no screen
+driving.
+
+## Try it
+
+```sh
+npx @taisukey/keifu-mcp path/to/your-lineage.json
+```
+
+The server speaks MCP over stdio. Point your agent at it, for example
+in Opencode (`~/.config/opencode/opencode.jsonc`):
+
+```jsonc
+"mcp": {
+  "keifu": {
+    "type": "local",
+    "command": ["npx", "-y", "@taisukey/keifu-mcp", "/absolute/path/to/bom.json"],
+    "enabled": true
+  }
+}
+```
+
+Claude Code, Cursor and other MCP clients take the same command in
+their own config shape.
+
+## Tools
+
+| Tool | Arguments | Answers |
+|---|---|---|
+| `ancestors` | `id` | Everything a node depends on, with depth and via edges |
+| `descendants` | `id` | Everything below a node |
+| `path` | `from`, `to` | Shortest directed path, plus how many others exist |
+| `node` | `id` | One node's details, parents and children |
+| `search` | `term` | Nodes matching id, label or code |
+| `roots` | — | Nodes with no parents |
+| `leaves` | — | Nodes with no children |
+| `stats` | — | Counts, max depth, multi-parent nodes |
+| `where_used` | `id` | Direct users of a node, with quantities |
+| `qty` | `id` | Quantity roll-up for one unit |
+| `diff` | `other_file` | Added, removed and changed nodes and edges |
+
+The data file is validated on startup: duplicate ids, dangling edges
+and cycles are reported by name and the server refuses to start.
+Nothing is repaired silently, and nothing can be written through
+these tools.
+
+## The family
+
+- [keifu](https://github.com/taisukey/keifu) — the grammar and the 2D renderer (reading)
+- [keifu-3d](https://github.com/taisukey/keifu-3d) — the 3D renderer (viewing)
+- [keifu-tui](https://github.com/taisukey/keifu-tui) — the terminal renderer (checking)
+- keifu-mcp — the agent surface (asking) *(this repo)*
+- [ohgi](https://github.com/taisukey/ohgi) — fan-shaped hierarchy diagrams
+- [holon](https://github.com/taisukey/holon) — nested zoom for hierarchies
+
+One grammar, several readers. The readers now include agents.
+
+## Development
+
+```sh
+npm install
+npm test        # node --test (3 tests, real stdio round trips)
+```
+
+The only dependency is `@taisukey/keifu-tui`, whose query engine this
+server exposes. The MCP transport itself is hand-rolled
+newline-delimited JSON-RPC 2.0 — no SDK.
+
+## License
+
+MIT

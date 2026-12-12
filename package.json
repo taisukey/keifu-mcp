@@ -1,0 +1,40 @@
+{
+  "name": "@taisukey/keifu-mcp",
+  "version": "0.1.0",
+  "description": "MCP server for keifu lineage data: agents ask the lineage (ancestors, where-used, quantity roll-up, diff) instead of driving a screen. Read-only.",
+  "type": "module",
+  "bin": {
+    "keifu-mcp": "./keifu-mcp.mjs"
+  },
+  "files": [
+    "keifu-mcp.mjs",
+    "examples/sample-parts.json",
+    "README.md",
+    "README.ja.md",
+    "LICENSE"
+  ],
+  "scripts": {
+    "test": "node --test tests/*.test.mjs"
+  },
+  "engines": {
+    "node": ">=18"
+  },
+  "dependencies": {
+    "@taisukey/keifu-tui": "^0.6.0"
+  },
+  "keywords": [
+    "mcp",
+    "model-context-protocol",
+    "keifu",
+    "bom",
+    "lineage",
+    "agent"
+  ],
+  "license": "MIT",
+  "author": "Taisuke Yanase (Studio Tico)",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/taisukey/keifu-mcp.git"
+  },
+  "homepage": "https://github.com/taisukey/keifu-mcp"
+}
