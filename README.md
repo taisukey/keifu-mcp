@@ -45,7 +45,7 @@ their own config shape.
 | `leaves` | — | Nodes with no children |
 | `stats` | — | Counts, max depth, multi-parent nodes |
 | `where_used` | `id` | Direct users of a node, with quantities |
-| `qty` | `id` | Quantity roll-up for one unit |
+| `qty` | `id`, `of` (optional) | Quantity roll-up for one unit, or one part with `of` |
 | `diff` | `other_file` | Added, removed and changed nodes and edges |
 
 The data file is validated on startup: duplicate ids, dangling edges
@@ -62,19 +62,19 @@ these tools.
 - [ohgi](https://github.com/taisukey/ohgi) — fan-shaped hierarchy diagrams
 - [holon](https://github.com/taisukey/holon) — nested zoom for hierarchies
 
-One grammar, several readers — now including agents.
-
-One grammar. Many small tools. The data passes between them unchanged.
+One grammar, several readers. The readers now include agents.
 
 ## Development
 
 ```sh
 npm install
-npm test        # node --test (3 tests, real stdio round trips)
+npm test        # node --test (7 tests, real stdio round trips)
 ```
 
-The only dependency is `@taisukey/keifu-tui`, whose query engine this
-server exposes. The MCP transport itself is hand-rolled
+The only dependency is `@taisukey/keifu-tui`, imported through its
+`/core` subpath; every answer carries `"schema": 1`, and a mismatch is
+reported to the agent as an error rather than passing silently. This
+server exposes that query engine. The MCP transport itself is hand-rolled
 newline-delimited JSON-RPC 2.0 — no SDK.
 
 ## License
