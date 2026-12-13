@@ -49,7 +49,9 @@ Claude Code や Cursor など、他の MCP クライアントでも同じコマ�
 
 データファイルは起動時に検証されます。重複 id、宙ぶらりんの辺、循環は
 名前で報告され、サーバは起動を拒みます。黙って直すことはせず、
-この道具から書き込むこともできません。
+この道具から書き込むこともできません。リストの答えはページングされ
+（`limit`/`offset`、既定 limit 200、答えに `total` と `truncated`）、
+`diff` は配信データファイルと同じディレクトリ内のファイルしか読みません。
 
 ## 一家
 
@@ -66,7 +68,7 @@ Claude Code や Cursor など、他の MCP クライアントでも同じコマ�
 
 ```sh
 npm install
-npm test        # node --test（テスト7件、stdio の実往復）
+npm test        # node --test（テスト11件、stdio の実往復）
 ```
 
 依存は `@taisukey/keifu-tui` のみで、`/core` サブパスから読み込みます。

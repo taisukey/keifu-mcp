@@ -4,21 +4,32 @@
  * One dependency (@taisukey/keifu-tui, imported via its /core subpath);
  * the MCP transport itself is hand-rolled newline-delimited JSON-RPC 2.0
  * over stdio. Answers carry "schema": 1; a mismatch is reported to the
- * agent as an error instead of passing silently.
+ * agent as an error instead of passing silently. List answers are paged
+ * (limit/offset, default limit 200) and returned as compact JSON so a
+ * large lineage cannot flood the agent's context. The diff tool only
+ * reads files inside the served data file's directory.
  * Usage: keifu-mcp <data.json>
  * Read-only by design: agents ask the lineage instead of driving the screen.
  */
 import { createInterface } from "node:readline";
-import { realpathSync } from "node:fs";
+import { readFileSync, realpathSync } from "node:fs";
+import { dirname, resolve, sep } from "node:path";
 import { pathToFileURL } from "node:url";
-import { loadData, validate, formatProblems, runQuery, runDiff, QUERY_VERBS } from "@taisukey/keifu-tui/core";
+import * as core from "@taisukey/keifu-tui/core";
+
+const { loadData, validate, formatProblems, runQuery, runDiff, QUERY_VERBS } = core;
 
 export const EXPECTED_SCHEMA = 1;
+export const SUPPORTED_PROTOCOLS = ["2024-11-05", "2025-03-26", "2025-06-18"];
+export const DEFAULT_LIMIT = 200;
+
+const pkg = JSON.parse(readFileSync(new URL("./package.json", import.meta.url), "utf8"));
+export const VERSION = pkg.version;
 
 /** Verify a JSON answer from the keifu-tui core carries the schema this
- *  server was built against. Returns the text unchanged; throws a named
+ *  server was built against. Returns the parsed answer; throws a named
  *  error (surfaced to the agent as isError) on any mismatch. */
-export function checkSchema(text, tool) {
+export function parseAnswer(text, tool) {
   let answer;
   try { answer = JSON.parse(text); } catch {
     throw new Error(`schema mismatch in ${tool} answer: not JSON (expected schema ${EXPECTED_SCHEMA})`);
@@ -28,10 +39,74 @@ export function checkSchema(text, tool) {
       `schema mismatch in ${tool} answer: expected schema ${EXPECTED_SCHEMA}, got ${JSON.stringify(answer?.schema)}` +
       ` — the installed @taisukey/keifu-tui core may not match this keifu-mcp`);
   }
+  return answer;
+}
+
+/** Back-compat wrapper: verify and return the text unchanged. */
+export function checkSchema(text, tool) {
+  parseAnswer(text, tool);
   return text;
 }
 
+/** Page a list answer in place: slice `results`, stamp total/truncated.
+ *  Non-list answers (node, path, stats, qty --of, diff) pass through. */
+export function pageAnswer(answer, limit = DEFAULT_LIMIT, offset = 0) {
+  if (!Array.isArray(answer?.results)) return answer;
+  const total = answer.results.length;
+  answer.results = answer.results.slice(offset, offset + limit);
+  answer.count = answer.results.length;
+  answer.total = total;
+  answer.offset = offset;
+  answer.limit = limit;
+  answer.truncated = offset + answer.results.length < total;
+  return answer;
+}
+
+function pageArgs(name, args) {
+  const limit = args.limit ?? DEFAULT_LIMIT;
+  const offset = args.offset ?? 0;
+  if (!Number.isInteger(limit) || limit < 1)
+    throw new Error(`tool ${name} needs integer "limit" >= 1`);
+  if (!Number.isInteger(offset) || offset < 0)
+    throw new Error(`tool ${name} needs integer "offset" >= 0`);
+  return { limit, offset };
+}
+
+/** Fixed, fragment-free load error: never echo file content or fs detail. */
+export function loadError() {
+  return new Error("cannot read that file as keifu JSON");
+}
+
+function loadConfined(path) {
+  try {
+    return loadData(path);
+  } catch (e) {
+    // Structural errors from the core name fields, never content: keep them.
+    // SyntaxError (JSON.parse, may quote a fragment) and fs errors (existence
+    // oracle) collapse into one fixed message.
+    if (e instanceof SyntaxError || e?.code) throw loadError();
+    throw e;
+  }
+}
+
+/** Resolve a diff target inside the served directory, or reject with one
+ *  fixed message. Relative paths are tried against the served directory
+ *  first, then the working directory; the realpath must stay inside. */
+export function confineToDir(otherFile, servedDir) {
+  const reject = () => {
+    throw new Error("diff other_file must be a keifu JSON file inside the served data directory");
+  };
+  if (typeof otherFile !== "string" || !otherFile) reject();
+  for (const base of [servedDir, process.cwd()]) {
+    let real;
+    try { real = realpathSync(resolve(base, otherFile)); } catch { continue; }
+    if (real === servedDir || real.startsWith(servedDir + sep)) return real;
+  }
+  reject();
+}
+
 let data;
+let servedDir;
 
 const DESCRIPTIONS = {
   ancestors: "Everything a node depends on (edges walked upward), with depth and via edges.",
@@ -49,20 +124,29 @@ const ARGS = {
   ancestors: ["id"], descendants: ["id"], path: ["from", "to"], node: ["id"],
   search: ["term"], roots: [], leaves: [], stats: [], "where-used": ["id"], qty: ["id"],
 };
+const LIST_VERBS = new Set(["ancestors", "descendants", "search", "roots", "leaves", "where-used", "qty"]);
 const OPTIONAL_ARGS = { qty: ["of"] };
+const PAGE_PROPS = {
+  limit: { type: "integer", minimum: 1, default: DEFAULT_LIMIT, description: "Max results to return." },
+  offset: { type: "integer", minimum: 0, default: 0, description: "Results to skip before the page." },
+};
 const tools = QUERY_VERBS.map((verb) => ({
   name: verb.replace(/-/g, "_"),
-  description: DESCRIPTIONS[verb],
+  description: DESCRIPTIONS[verb] +
+    (LIST_VERBS.has(verb) ? " Paged with limit/offset; the answer carries total and truncated." : ""),
   inputSchema: {
     type: "object",
-    properties: Object.fromEntries(
-      [...ARGS[verb], ...(OPTIONAL_ARGS[verb] ?? [])].map((a) => [a, { type: "string" }])),
+    properties: {
+      ...Object.fromEntries(
+        [...ARGS[verb], ...(OPTIONAL_ARGS[verb] ?? [])].map((a) => [a, { type: "string" }])),
+      ...(LIST_VERBS.has(verb) ? PAGE_PROPS : {}),
+    },
     required: ARGS[verb],
   },
 }));
 tools.push({
   name: "diff",
-  description: "Compare the loaded lineage file against another keifu JSON file: added, removed and changed nodes and edges.",
+  description: "Compare the loaded lineage file against another keifu JSON file in the same directory: added, removed and changed nodes and edges.",
   inputSchema: { type: "object", properties: { other_file: { type: "string" } }, required: ["other_file"] },
 });
 
@@ -72,10 +156,11 @@ const fail = (id, code, message) => send({ jsonrpc: "2.0", id, error: { code, me
 
 function callTool(name, args = {}) {
   if (name === "diff") {
-    const other = loadData(args.other_file);
+    const path = confineToDir(args.other_file, servedDir);
+    const other = loadConfined(path);
     const problems = validate(other);
     if (problems.length) throw new Error(formatProblems(problems, args.other_file));
-    return checkSchema(runDiff(data, other, true), name);
+    return JSON.stringify(parseAnswer(runDiff(data, other, true), name));
   }
   const verb = name.replace(/_/g, "-");
   if (!QUERY_VERBS.includes(verb)) throw new Error(`unknown tool: ${name}`);
@@ -88,7 +173,12 @@ function callTool(name, args = {}) {
     if (typeof args.of !== "string") throw new Error(`tool ${name} needs string argument "of"`);
     opts.of = args.of;
   }
-  return checkSchema(runQuery(data, verb, qargs, true, 100, opts), name);
+  const answer = parseAnswer(runQuery(data, verb, qargs, true, 100, opts), name);
+  if (LIST_VERBS.has(verb)) {
+    const { limit, offset } = pageArgs(name, args);
+    pageAnswer(answer, limit, offset);
+  }
+  return JSON.stringify(answer);
 }
 
 const isMain = (() => {
@@ -99,10 +189,21 @@ const isMain = (() => {
 })();
 
 if (isMain) {
+  // Schema contract, checked once at startup when the core exports it.
+  // Older cores (<= 0.10.0) lack SCHEMA_VERSION; parseAnswer still guards
+  // every answer then, at no extra cost since answers are parsed anyway
+  // for paging and compact output.
+  if (core.SCHEMA_VERSION !== undefined && core.SCHEMA_VERSION !== EXPECTED_SCHEMA) {
+    console.error(
+      `keifu-mcp: schema mismatch: expected schema ${EXPECTED_SCHEMA}, ` +
+      `installed @taisukey/keifu-tui core reports ${JSON.stringify(core.SCHEMA_VERSION)}`);
+    process.exit(1);
+  }
   const file = process.argv[2];
   if (!file) { console.error("usage: keifu-mcp <data.json>"); process.exit(2); }
   try {
-    data = loadData(file);
+    servedDir = dirname(realpathSync(resolve(file)));
+    data = loadConfined(file);
     const problems = validate(data);
     if (problems.length) { console.error(formatProblems(problems, file)); process.exit(1); }
   } catch (e) { console.error(`keifu-mcp: cannot read ${file}: ${e.message}`); process.exit(1); }
@@ -114,10 +215,13 @@ if (isMain) {
     try { msg = JSON.parse(line); } catch { return; }
     const { id, method, params } = msg;
     if (method === "initialize") {
+      const asked = params?.protocolVersion;
       reply(id, {
-        protocolVersion: params?.protocolVersion ?? "2024-11-05",
+        protocolVersion: SUPPORTED_PROTOCOLS.includes(asked)
+          ? asked
+          : SUPPORTED_PROTOCOLS[SUPPORTED_PROTOCOLS.length - 1],
         capabilities: { tools: {} },
-        serverInfo: { name: "keifu-mcp", version: "0.2.0" },
+        serverInfo: { name: "keifu-mcp", version: VERSION },
       });
     } else if (method === "notifications/initialized" || method === "notifications/cancelled") {
       // no reply

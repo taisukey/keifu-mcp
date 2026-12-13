@@ -51,7 +51,9 @@ their own config shape.
 The data file is validated on startup: duplicate ids, dangling edges
 and cycles are reported by name and the server refuses to start.
 Nothing is repaired silently, and nothing can be written through
-these tools.
+these tools. List answers are paged (`limit`/`offset`, default limit
+200, with `total` and `truncated` in the answer), and `diff` only
+reads files inside the served data file's directory.
 
 ## The family
 
@@ -68,7 +70,7 @@ One grammar, several readers. The readers now include agents.
 
 ```sh
 npm install
-npm test        # node --test (7 tests, real stdio round trips)
+npm test        # node --test (11 tests, real stdio round trips)
 ```
 
 The only dependency is `@taisukey/keifu-tui`, imported through its
