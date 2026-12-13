@@ -64,9 +64,7 @@ these tools.
 
 One grammar, several readers — now including agents.
 
-Not an all-in-one charting library — a craftsman's toolbox. Each tool
-does one job, shares the same steel (the grammar), and adding a tool
-never makes the others heavier.
+One grammar. Many small tools. The data passes between them unchanged.
 
 ## Development
 
