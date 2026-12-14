@@ -144,6 +144,46 @@ const tools = QUERY_VERBS.map((verb) => ({
     required: ARGS[verb],
   },
 }));
+
+export function toMermaid(d) {
+  const esc = (t) => String(t ?? "").split('"').join("'").split("\n").join(" ").split("\r").join(" ");
+  const mid = (id) => "n_" + String(id).replace(/[^A-Za-z0-9_]/g, "_");
+  const lines = ["flowchart TD"];
+  for (const n of d.nodes) lines.push(`  ${mid(n.id)}["${esc(n.label ?? n.id)}"]`);
+  for (const e of d.edges) {
+    const q = Number(e.qty);
+    const lab = Number.isFinite(q) && q !== 1 ? `|x${q}|` : "";
+    lines.push(`  ${mid(e.from)} -->${lab} ${mid(e.to)}`);
+  }
+  return lines.join("\n");
+}
+
+export function toDot(d) {
+  const BS = String.fromCharCode(92);
+  const esc = (t) => String(t ?? "").split(BS).join(BS + BS).split('"').join(BS + '"').split("\n").join(" ").split("\r").join(" ");
+  const lines = ["digraph keifu {", "  rankdir=TB;"];
+  for (const n of d.nodes) lines.push(`  "${esc(n.id)}" [label="${esc(n.label ?? n.id)}"];`);
+  for (const e of d.edges) {
+    const q = Number(e.qty);
+    const lab = Number.isFinite(q) && q !== 1 ? ` [label="x${q}"]` : "";
+    lines.push(`  "${esc(e.from)}" -> "${esc(e.to)}"${lab};`);
+  }
+  lines.push("}");
+  return lines.join("\n");
+}
+
+tools.push(
+  {
+    name: "to_mermaid",
+    description: "Render the loaded lineage as a Mermaid flowchart (deterministic text, safe to paste into docs).",
+    inputSchema: { type: "object", properties: {} },
+  },
+  {
+    name: "to_dot",
+    description: "Render the loaded lineage as Graphviz DOT (deterministic text).",
+    inputSchema: { type: "object", properties: {} },
+  },
+);
 tools.push({
   name: "diff",
   description: "Compare the loaded lineage file against another keifu JSON file in the same directory: added, removed and changed nodes and edges.",
@@ -155,6 +195,8 @@ const reply = (id, result) => send({ jsonrpc: "2.0", id, result });
 const fail = (id, code, message) => send({ jsonrpc: "2.0", id, error: { code, message } });
 
 function callTool(name, args = {}) {
+  if (name === "to_mermaid") return toMermaid(data);
+  if (name === "to_dot") return toDot(data);
   if (name === "diff") {
     const path = confineToDir(args.other_file, servedDir);
     const other = loadConfined(path);

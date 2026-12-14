@@ -26,7 +26,7 @@ test("initialize and tools/list expose the 11 read-only tools", async () => {
   assert.equal(init.result.serverInfo.name, "keifu-mcp");
   assert.deepEqual(list.result.tools.map((t) => t.name), [
     "ancestors", "descendants", "path", "node", "search", "roots",
-    "leaves", "stats", "where_used", "qty", "diff",
+    "leaves", "stats", "where_used", "qty", "to_mermaid", "to_dot", "diff",
   ]);
 });
 
