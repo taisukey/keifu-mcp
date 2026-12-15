@@ -186,3 +186,24 @@ test("initialize negotiates protocolVersion and reports package version", async 
   assert.equal(echoed.result.serverInfo.version, pkg.version);
   assert.equal(VERSION, pkg.version);
 });
+
+test("several served files: file argument selects, default is first, unknown refused", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "kmcp-"));
+  const a = join(dir, "a.json"), b = join(dir, "b.json");
+  writeFileSync(a, JSON.stringify({ grammar: 1, nodes: [{ id: "x", label: "x" }], edges: [] }));
+  writeFileSync(b, JSON.stringify({ grammar: 1, nodes: [{ id: "y", label: "y" }, { id: "z", label: "z" }], edges: [{ from: "y", to: "z", qty: 3 }] }));
+  const out = await new Promise((resolve, reject) => {
+    const proc = spawn("node", ["keifu-mcp.mjs", a, b]);
+    let buf = "";
+    proc.stdout.on("data", (d) => { buf += d; });
+    proc.on("error", reject);
+    proc.on("close", () => resolve(buf.trim().split("\n").filter(Boolean).map((l) => JSON.parse(l))));
+    const call = (id, args) => proc.stdin.write(JSON.stringify(
+      { jsonrpc: "2.0", id, method: "tools/call", params: { name: "stats", arguments: args } }) + "\n");
+    call(1, {}); call(2, { file: "b.json" }); call(3, { file: "nope.json" });
+    proc.stdin.end();
+  });
+  assert.equal(JSON.parse(out[0].result.content[0].text).nodes, 1);
+  assert.equal(JSON.parse(out[1].result.content[0].text).nodes, 2);
+  assert.equal(out[2].result.isError, true);
+});

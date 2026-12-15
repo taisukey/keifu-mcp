@@ -1,1 +1,3 @@
-node_modules/
+# Local real-data exports (Partline / catalogues) never enter the repo.
+local-data/
+*.local.json

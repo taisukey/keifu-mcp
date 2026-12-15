@@ -8,12 +8,12 @@
  * (limit/offset, default limit 200) and returned as compact JSON so a
  * large lineage cannot flood the agent's context. The diff tool only
  * reads files inside the served data file's directory.
- * Usage: keifu-mcp <data.json>
+ * Usage: keifu-mcp <data.json> [more.json ...]  (tools take optional "file")
  * Read-only by design: agents ask the lineage instead of driving the screen.
  */
 import { createInterface } from "node:readline";
 import { readFileSync, realpathSync } from "node:fs";
-import { dirname, resolve, sep } from "node:path";
+import { basename, dirname, resolve, sep } from "node:path";
 import { pathToFileURL } from "node:url";
 import * as core from "@taisukey/keifu-tui/core";
 
@@ -105,8 +105,19 @@ export function confineToDir(otherFile, servedDir) {
   reject();
 }
 
-let data;
-let servedDir;
+/** Served files by basename. One file = the original behaviour; several
+ *  files = each tool takes an optional "file" argument naming one of them.
+ *  Nothing outside this set is readable, except diff's other_file, which
+ *  stays confined to the selected file's directory. */
+const served = new Map();
+let defaultFile;
+function pickFile(args) {
+  const name = args?.file ?? defaultFile;
+  const entry = served.get(name);
+  if (!entry) throw new Error(`unknown file: ${JSON.stringify(name)} (served: ${[...served.keys()].join(", ")})`);
+  return entry;
+}
+const FILE_PROP = { file: { type: "string", description: "Which served data file to ask (basename). Omit for the first file given at startup." } };
 
 const DESCRIPTIONS = {
   ancestors: "Everything a node depends on (edges walked upward), with depth and via edges.",
@@ -140,6 +151,7 @@ const tools = QUERY_VERBS.map((verb) => ({
       ...Object.fromEntries(
         [...ARGS[verb], ...(OPTIONAL_ARGS[verb] ?? [])].map((a) => [a, { type: "string" }])),
       ...(LIST_VERBS.has(verb) ? PAGE_PROPS : {}),
+      ...FILE_PROP,
     },
     required: ARGS[verb],
   },
@@ -176,18 +188,18 @@ tools.push(
   {
     name: "to_mermaid",
     description: "Render the loaded lineage as a Mermaid flowchart (deterministic text, safe to paste into docs).",
-    inputSchema: { type: "object", properties: {} },
+    inputSchema: { type: "object", properties: { ...FILE_PROP } },
   },
   {
     name: "to_dot",
     description: "Render the loaded lineage as Graphviz DOT (deterministic text).",
-    inputSchema: { type: "object", properties: {} },
+    inputSchema: { type: "object", properties: { ...FILE_PROP } },
   },
 );
 tools.push({
   name: "diff",
   description: "Compare the loaded lineage file against another keifu JSON file in the same directory: added, removed and changed nodes and edges.",
-  inputSchema: { type: "object", properties: { other_file: { type: "string" } }, required: ["other_file"] },
+  inputSchema: { type: "object", properties: { other_file: { type: "string" }, ...FILE_PROP }, required: ["other_file"] },
 });
 
 const send = (msg) => process.stdout.write(JSON.stringify(msg) + "\n");
@@ -195,6 +207,7 @@ const reply = (id, result) => send({ jsonrpc: "2.0", id, result });
 const fail = (id, code, message) => send({ jsonrpc: "2.0", id, error: { code, message } });
 
 function callTool(name, args = {}) {
+  const { data, dir: servedDir } = pickFile(args);
   if (name === "to_mermaid") return toMermaid(data);
   if (name === "to_dot") return toDot(data);
   if (name === "diff") {
@@ -241,14 +254,20 @@ if (isMain) {
       `installed @taisukey/keifu-tui core reports ${JSON.stringify(core.SCHEMA_VERSION)}`);
     process.exit(1);
   }
-  const file = process.argv[2];
-  if (!file) { console.error("usage: keifu-mcp <data.json>"); process.exit(2); }
-  try {
-    servedDir = dirname(realpathSync(resolve(file)));
-    data = loadConfined(file);
-    const problems = validate(data);
-    if (problems.length) { console.error(formatProblems(problems, file)); process.exit(1); }
-  } catch (e) { console.error(`keifu-mcp: cannot read ${file}: ${e.message}`); process.exit(1); }
+  const files = process.argv.slice(2);
+  if (!files.length) { console.error("usage: keifu-mcp <data.json> [more.json ...]"); process.exit(2); }
+  for (const file of files) {
+    const name = basename(file);
+    if (served.has(name)) { console.error(`keifu-mcp: duplicate served file name: ${name}`); process.exit(2); }
+    try {
+      const dir = dirname(realpathSync(resolve(file)));
+      const data = loadConfined(file);
+      const problems = validate(data);
+      if (problems.length) { console.error(formatProblems(problems, file)); process.exit(1); }
+      served.set(name, { data, dir });
+    } catch (e) { console.error(`keifu-mcp: cannot read ${file}: ${e.message}`); process.exit(1); }
+  }
+  defaultFile = basename(files[0]);
 
   const rl = createInterface({ input: process.stdin });
   rl.on("line", (line) => {
