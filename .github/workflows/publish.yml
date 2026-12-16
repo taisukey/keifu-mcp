@@ -1,0 +1,24 @@
+name: Publish (provenance)
+# Manual only, by design. Before first use, npm needs a trusted
+# publisher for this package pointing at this repo and this workflow
+# file (npmjs.com -> package -> Settings -> Trusted Publisher ->
+# GitHub Actions, with "Allow npm publish" checked), or the publish
+# step fails with ENEEDAUTH.
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+  id-token: write
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm install -g npm@latest && npm --version
+      - run: npm ci
+      - run: npm test
+      - run: npm publish --provenance --access public
