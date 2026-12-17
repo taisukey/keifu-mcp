@@ -1,6 +1,7 @@
 {
   "name": "@taisukey/keifu-mcp",
-  "version": "0.4.1",
+  "version": "0.4.2",
+  "mcpName": "io.github.taisukey/keifu-mcp",
   "description": "MCP server for keifu lineage data: agents ask the lineage (ancestors, where-used, quantity roll-up, diff) instead of driving a screen. Read-only.",
   "type": "module",
   "bin": {
@@ -29,7 +30,10 @@
     "keifu",
     "bom",
     "lineage",
-    "agent"
+    "agent",
+    "genealogy",
+    "family-tree",
+    "visualization"
   ],
   "license": "MIT",
   "author": "Taisuke Yanase (Studio Tico)",

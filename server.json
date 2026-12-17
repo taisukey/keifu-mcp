@@ -1,0 +1,32 @@
+{
+  "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
+  "name": "io.github.taisukey/keifu-mcp",
+  "title": "keifu-mcp",
+  "description": "Personal, experimental, read-only MCP server for local keifu lineage JSON. Start via npx with path.",
+  "version": "0.4.2",
+  "repository": {
+    "url": "https://github.com/taisukey/keifu-mcp",
+    "source": "github"
+  },
+  "websiteUrl": "https://github.com/taisukey/keifu-mcp",
+  "packages": [
+    {
+      "registryType": "npm",
+      "registryBaseUrl": "https://registry.npmjs.org",
+      "identifier": "@taisukey/keifu-mcp",
+      "version": "0.4.2",
+      "runtimeHint": "npx",
+      "transport": {
+        "type": "stdio"
+      },
+      "packageArguments": [
+        {
+          "type": "positional",
+          "valueHint": "lineage_file",
+          "description": "Path to a keifu lineage JSON file",
+          "isRequired": true
+        }
+      ]
+    }
+  ]
+}
