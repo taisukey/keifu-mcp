@@ -3,8 +3,7 @@
 An MCP server for [keifu](https://github.com/taisukey/keifu) lineage data.
 Agents ask the lineage instead of driving a screen.
 
-- DeepWiki (AI-generated overview): https://deepwiki.com/taisukey/keifu-mcp
-[![Ask DeepWiki](https://devin.ai/assets/askdeepwiki.png)](https://deepwiki.com/taisukey/keifu-mcp)
+<a href="https://deepwiki.com/taisukey/keifu-mcp"><img src="https://devin.ai/assets/askdeepwiki.png" alt="Ask DeepWiki" height="20"></a>
 
 keifu declares a lineage — a bill of materials, a family tree, a
 dependency graph — as one JSON file. keifu-tui lets a human check it in

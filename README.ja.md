@@ -3,8 +3,7 @@
 [keifu](https://github.com/taisukey/keifu) の系譜データのための MCP サーバです。
 エージェントに画面を運転させるのではなく、系譜へ質問させます。
 
-- DeepWiki（AI生成の概要）：https://deepwiki.com/taisukey/keifu-mcp
-[![Ask DeepWiki](https://devin.ai/assets/askdeepwiki.png)](https://deepwiki.com/taisukey/keifu-mcp)
+<a href="https://deepwiki.com/taisukey/keifu-mcp"><img src="https://devin.ai/assets/askdeepwiki.png" alt="Ask DeepWiki" height="20"></a>
 
 keifu は系譜——部品表、家系図、依存グラフ——を JSON 1枚で宣言します。
 keifu-tui はそれをターミナルで確かめる道具です。keifu-mcp は同じデータを
