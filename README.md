@@ -63,6 +63,7 @@ reads files inside the served data file's directory.
 - [keifu-3d](https://github.com/taisukey/keifu-3d) — the 3D renderer (viewing)
 - [keifu-tui](https://github.com/taisukey/keifu-tui) — the terminal renderer (checking)
 - keifu-mcp — the agent surface (asking) *(this repo)*
+- [keifu-quicklook](https://github.com/taisukey/keifu-quicklook) — the Quick Look surface in Finder (glancing)
 - [ohgi](https://github.com/taisukey/ohgi) — fan-shaped hierarchy diagrams
 - [holon](https://github.com/taisukey/holon) — nested zoom for hierarchies
 

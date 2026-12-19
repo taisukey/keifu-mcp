@@ -61,6 +61,7 @@ Claude Code や Cursor など、他の MCP クライアントでも同じコマ�
 - [keifu-3d](https://github.com/taisukey/keifu-3d) — 3Dレンダラ（眺める）
 - [keifu-tui](https://github.com/taisukey/keifu-tui) — ターミナルレンダラ（確かめる）
 - keifu-mcp — エージェントの口（問う）*（この repo）*
+- [keifu-quicklook](https://github.com/taisukey/keifu-quicklook) — Finder の Quick Look（ひと目で見る）
 - [ohgi](https://github.com/taisukey/ohgi) — 扇形の階層図
 - [holon](https://github.com/taisukey/holon) — 階層の入れ子ズーム
 
