@@ -2,7 +2,9 @@
 
 <p align="center"><img src="assets/icon.png" alt="keifu-mcp icon" width="88"></p>
 
-<a href="https://deepwiki.com/taisukey/keifu-mcp"><img src="https://devin.ai/assets/askdeepwiki.png" alt="Ask DeepWiki" height="20"></a>
+<p align="center">
+  <a href="https://deepwiki.com/taisukey/keifu-mcp"><img src="https://devin.ai/assets/askdeepwiki.png" alt="Ask DeepWiki" height="20"></a>
+</p>
 
 An MCP server for [keifu](https://github.com/taisukey/keifu) lineage data.
 Agents ask the lineage instead of driving a screen.
