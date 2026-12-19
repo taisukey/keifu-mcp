@@ -1,5 +1,7 @@
 # keifu-mcp
 
+<img src="assets/icon.png" alt="keifu-mcp icon" width="88">
+
 <a href="https://deepwiki.com/taisukey/keifu-mcp"><img src="https://devin.ai/assets/askdeepwiki.png" alt="Ask DeepWiki" height="20"></a>
 
 An MCP server for [keifu](https://github.com/taisukey/keifu) lineage data.
