@@ -70,6 +70,7 @@ reads files inside the served data file's directory.
 - [keifu-quicklook](https://github.com/taisukey/keifu-quicklook) — the Quick Look surface in Finder (glancing)
 - [ohgi](https://github.com/taisukey/ohgi) — fan-shaped hierarchy diagrams
 - [holon](https://github.com/taisukey/holon) — nested zoom for hierarchies
+- [chatmap](https://github.com/taisukey/chatmap) — a skill that maps chat threads
 
 One grammar, several readers. The readers now include agents.
 

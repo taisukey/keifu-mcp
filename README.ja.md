@@ -68,6 +68,7 @@ Claude Code や Cursor など、他の MCP クライアントでも同じコマ�
 - [keifu-quicklook](https://github.com/taisukey/keifu-quicklook) — Finder の Quick Look（ひと目で見る）
 - [ohgi](https://github.com/taisukey/ohgi) — 扇形の階層図
 - [holon](https://github.com/taisukey/holon) — 階層の入れ子ズーム
+- [chatmap](https://github.com/taisukey/chatmap) — チャットのスレッドを地図にするスキル
 
 文法は1つ、読み手は複数。その読み手に、エージェントが加わりました。
 
