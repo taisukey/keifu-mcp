@@ -71,6 +71,7 @@ reads files inside the served data file's directory.
 - [ohgi](https://github.com/taisukey/ohgi) — fan-shaped hierarchy diagrams
 - [holon](https://github.com/taisukey/holon) — nested zoom for hierarchies
 - [chatmap](https://github.com/taisukey/chatmap) — a skill that maps chat threads
+- The grammar itself: [keifu grammar 1](https://taisukey.github.io/keifu/grammar.md) — the spec in words, with the JSON Schema and the conformance guide.
 
 One grammar, several readers. The readers now include agents.
 
