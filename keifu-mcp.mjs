@@ -10,12 +10,18 @@
  * reads files inside the served data file's directory.
  * Usage: keifu-mcp <data.json> [more.json ...]  (tools take optional "file")
  * Read-only by design: agents ask the lineage instead of driving the screen.
+ * The first-sheet entrance (sheet_from_table / from_table / render,
+ * keifu-table.mjs + keifu-render.mjs) converts a pasted CSV/TSV table
+ * into a chart in one call; converted data is held in memory only and
+ * nothing is written to disk, so the read-only claim stands.
  */
 import { createInterface } from "node:readline";
 import { readFileSync, realpathSync } from "node:fs";
 import { basename, dirname, resolve, sep } from "node:path";
 import { pathToFileURL } from "node:url";
 import * as core from "@taisukey/keifu-tui/core";
+import { convertTable, MAX_TEXT_CHARS, MAX_FILE_BYTES } from "./keifu-table.mjs";
+import { renderChart } from "./keifu-render.mjs";
 
 const { loadData, validate, formatProblems, runQuery, runDiff, QUERY_VERBS } = core;
 
@@ -202,11 +208,162 @@ tools.push({
   inputSchema: { type: "object", properties: { other_file: { type: "string" }, ...FILE_PROP }, required: ["other_file"] },
 });
 
+/** The first-sheet entrance: a parent-child table (CSV/TSV) becomes a
+ *  chart in one call. The converted lineage is held in memory only
+ *  (under the synthetic name below, made the default), so the query
+ *  verbs can follow up on it; nothing is ever written to disk. */
+export const SESSION_FILE = "(session table)";
+const TABLE_PROPS = {
+  text: { type: "string", description: "The CSV/TSV table itself, pasted. First row is the header." },
+  file: { type: "string", description: "Or: a .csv/.tsv file inside the served data directory." },
+  mapping: {
+    type: "object",
+    description: "Optional column mapping, header name or 0-based index per role: parent, child, qty, name, parent_name, child_name. " +
+      "Without it, a fixed header dictionary is tried; if the parent/child columns cannot be resolved unambiguously, a mapping proposal is returned and nothing is converted.",
+    additionalProperties: { type: ["string", "integer"] },
+  },
+};
+tools.push(
+  {
+    name: "sheet_from_table",
+    description: "Turn a parent-child table (CSV/TSV: parent code, child code, qty, name) into a lineage chart in one call: " +
+      "convert, validate, render. Returns a PNG image (the face hosts display), the SVG original, the issues list, the converted keifu JSON and a Mermaid fallback. " +
+      "The converted lineage is held in this session (file name \"(session table)\", made the default) for follow-up questions; nothing is written to disk.",
+    inputSchema: { type: "object", properties: TABLE_PROPS },
+  },
+  {
+    name: "from_table",
+    description: "Convert a parent-child table (CSV/TSV) to keifu JSON only: the JSON and its issues. " +
+      "The result is held in this session (file name \"(session table)\", made the default), so render and the query verbs can follow up.",
+    inputSchema: { type: "object", properties: TABLE_PROPS },
+  },
+  {
+    name: "render",
+    description: "Render the loaded lineage as a chart: PNG image, SVG original and Mermaid fallback, with the issues list.",
+    inputSchema: { type: "object", properties: { ...FILE_PROP } },
+  },
+);
+
+/** Resolve a table file inside the served directory, same discipline
+ *  as confineToDir but with its own fixed message and a .csv/.tsv
+ *  extension requirement. */
+export function confineTableFile(name, servedDir) {
+  const reject = () => {
+    throw new Error("table file must be a .csv or .tsv file inside the served data directory");
+  };
+  if (typeof name !== "string" || !name || !/\.(csv|tsv)$/i.test(name)) reject();
+  for (const base of [servedDir, process.cwd()]) {
+    let real;
+    try { real = realpathSync(resolve(base, name)); } catch { continue; }
+    if (real.startsWith(servedDir + sep)) return real;
+  }
+  reject();
+}
+
+function tableText(args) {
+  if (typeof args.text === "string") {
+    if (args.text.length > MAX_TEXT_CHARS)
+      throw new Error(`table text is too large: ${args.text.length} characters (limit ${MAX_TEXT_CHARS})`);
+    return args.text;
+  }
+  if (typeof args.file === "string") {
+    const { dir } = served.get(defaultFile);
+    const path = confineTableFile(args.file, dir);
+    const buf = readFileSync(path);
+    if (buf.length > MAX_FILE_BYTES)
+      throw new Error(`table file is too large: ${buf.length} bytes (limit ${MAX_FILE_BYTES})`);
+    return buf.toString("utf8");
+  }
+  throw new Error('needs "text" (pasted CSV/TSV) or "file" (a .csv/.tsv in the served directory)');
+}
+
+function issueText(p) {
+  if (p.kind === "duplicate-id") return `duplicate id: ${p.id} appears ${p.count} times`;
+  if (p.kind === "dangling-edge")
+    return `dangling edge: ${p.from} -> ${p.to} (${p.missing === "both" ? "both ends" : p.missing} not in nodes)`;
+  if (p.kind === "cycle") return `cycle: ${p.path.join(" -> ")}`;
+  return JSON.stringify(p);
+}
+
+/** Convert the caller's table and hold the result as the session's
+ *  default lineage. Returns { conv, problems } or { proposal }. */
+function convertAndHold(args) {
+  const conv = convertTable(tableText(args), args.mapping);
+  if (!conv.ok) return { proposal: conv.proposal };
+  const fallback = served.get(defaultFile);
+  served.set(SESSION_FILE, { data: conv.data, dir: fallback.dir });
+  defaultFile = SESSION_FILE;
+  return { conv, problems: validate(conv.data) };
+}
+
+/** The chart bundle as MCP content blocks: PNG image (what hosts
+ *  display), the summary + issues as JSON text, the SVG as an embedded
+ *  resource (the keepable original), the keifu JSON, Mermaid text. */
+async function chartContent(data, problems, extra = {}) {
+  const { svg, png, pngNote } = await renderChart(data);
+  const summary = {
+    schema: 1,
+    status: "ok",
+    nodes: data.nodes.length,
+    edges: data.edges.length,
+    issues: problems.map((p) => ({ kind: p.kind, text: issueText(p) })),
+    ...extra,
+    ...(pngNote ? { png_note: pngNote } : {}),
+  };
+  const blocks = [];
+  if (png) blocks.push({ type: "image", data: png.toString("base64"), mimeType: "image/png" });
+  blocks.push({ type: "text", text: JSON.stringify(summary) });
+  blocks.push({
+    type: "resource",
+    resource: { uri: "keifu://chart.svg", mimeType: "image/svg+xml", text: svg },
+  });
+  blocks.push({ type: "text", text: "keifu JSON:\n" + JSON.stringify(data) });
+  blocks.push({ type: "text", text: "Mermaid:\n```mermaid\n" + toMermaid(data) + "\n```" });
+  return blocks;
+}
+
+async function sheetFromTable(args) {
+  const { conv, problems, proposal } = convertAndHold(args);
+  if (proposal) return [{ type: "text", text: JSON.stringify(proposal) }];
+  return chartContent(conv.data, problems, {
+    tool: "sheet_from_table",
+    mapping: conv.mappingUsed,
+    warnings: conv.warnings,
+    held_as: SESSION_FILE,
+  });
+}
+
+function fromTable(args) {
+  const { conv, problems, proposal } = convertAndHold(args);
+  if (proposal) return [{ type: "text", text: JSON.stringify(proposal) }];
+  const summary = {
+    schema: 1,
+    tool: "from_table",
+    status: "ok",
+    nodes: conv.data.nodes.length,
+    edges: conv.data.edges.length,
+    issues: problems.map((p) => ({ kind: p.kind, text: issueText(p) })),
+    mapping: conv.mappingUsed,
+    warnings: conv.warnings,
+    held_as: SESSION_FILE,
+  };
+  return [
+    { type: "text", text: JSON.stringify(summary) },
+    { type: "text", text: "keifu JSON:\n" + JSON.stringify(conv.data) },
+  ];
+}
+
 const send = (msg) => process.stdout.write(JSON.stringify(msg) + "\n");
 const reply = (id, result) => send({ jsonrpc: "2.0", id, result });
 const fail = (id, code, message) => send({ jsonrpc: "2.0", id, error: { code, message } });
 
-function callTool(name, args = {}) {
+async function callTool(name, args = {}) {
+  if (name === "sheet_from_table") return sheetFromTable(args);
+  if (name === "from_table") return fromTable(args);
+  if (name === "render") {
+    const { data } = pickFile(args);
+    return chartContent(data, validate(data), { tool: "render" });
+  }
   const { data, dir: servedDir } = pickFile(args);
   if (name === "to_mermaid") return toMermaid(data);
   if (name === "to_dot") return toDot(data);
@@ -270,10 +427,18 @@ if (isMain) {
   defaultFile = basename(files[0]);
 
   const rl = createInterface({ input: process.stdin });
+  // Requests are handled one at a time, in arrival order: the server
+  // was fully synchronous before the chart tools, and session state
+  // (a converted table becoming the default) makes order semantic.
+  let chain = Promise.resolve();
   rl.on("line", (line) => {
     if (!line.trim()) return;
     let msg;
     try { msg = JSON.parse(line); } catch { return; }
+    chain = chain.then(() => handleMessage(msg)).catch(() => {});
+  });
+
+  async function handleMessage(msg) {
     const { id, method, params } = msg;
     if (method === "initialize") {
       const asked = params?.protocolVersion;
@@ -292,13 +457,13 @@ if (isMain) {
       reply(id, { tools });
     } else if (method === "tools/call") {
       try {
-        const text = callTool(params?.name, params?.arguments);
-        reply(id, { content: [{ type: "text", text }] });
+        const out = await callTool(params?.name, params?.arguments);
+        reply(id, { content: Array.isArray(out) ? out : [{ type: "text", text: out }] });
       } catch (e) {
         reply(id, { content: [{ type: "text", text: `error: ${e.message}` }], isError: true });
       }
     } else if (id !== undefined) {
       fail(id, -32601, `method not found: ${method}`);
     }
-  });
+  }
 }

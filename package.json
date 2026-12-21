@@ -1,6 +1,6 @@
 {
   "name": "@taisukey/keifu-mcp",
-  "version": "0.4.2",
+  "version": "0.5.0",
   "mcpName": "io.github.taisukey/keifu-mcp",
   "description": "MCP server for keifu lineage data: agents ask the lineage (ancestors, where-used, quantity roll-up, diff) instead of driving a screen. Read-only.",
   "type": "module",
@@ -9,6 +9,8 @@
   },
   "files": [
     "keifu-mcp.mjs",
+    "keifu-table.mjs",
+    "keifu-render.mjs",
     "examples/sample-parts.json",
     "README.md",
     "README.ja.md",
@@ -22,6 +24,7 @@
     "node": ">=18"
   },
   "dependencies": {
+    "@resvg/resvg-js": "^2.6.2",
     "@taisukey/keifu-tui": "^0.14.0"
   },
   "keywords": [

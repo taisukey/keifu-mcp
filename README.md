@@ -12,9 +12,10 @@ Agents ask the lineage instead of driving a screen.
 keifu declares a lineage — a bill of materials, a family tree, a
 dependency graph — as one JSON file. keifu-tui lets a human check it in
 the terminal. keifu-mcp opens the same data to AI agents through the
-Model Context Protocol: eleven read-only tools, answers with evidence
-(depth and the edges they came through), no write verbs, no screen
-driving.
+Model Context Protocol: sixteen tools — eleven read-only questions,
+answers with evidence (depth and the edges they came through), two
+text renders, and a table entrance that turns a parent-child table
+into a chart. No write verbs, no screen driving.
 
 ## Try it
 
@@ -53,6 +54,11 @@ their own config shape.
 | `where_used` | `id` | Direct users of a node, with quantities |
 | `qty` | `id`, `of` (optional) | Quantity roll-up for one unit, or one part with `of` |
 | `diff` | `other_file` | Added, removed and changed nodes and edges |
+| `to_mermaid` | — | The lineage as a Mermaid flowchart (text) |
+| `to_dot` | — | The lineage as Graphviz DOT (text) |
+| `sheet_from_table` | `text` or `file`, `mapping` (optional) | A parent-child table (CSV/TSV) as a chart, in one call |
+| `from_table` | `text` or `file`, `mapping` (optional) | A parent-child table converted to keifu JSON, with its issues |
+| `render` | — | The loaded lineage as a chart (PNG, SVG, Mermaid) |
 
 The data file is validated on startup: duplicate ids, dangling edges
 and cycles are reported by name and the server refuses to start.
@@ -60,6 +66,39 @@ Nothing is repaired silently, and nothing can be written through
 these tools. List answers are paged (`limit`/`offset`, default limit
 200, with `total` and `truncated` in the answer), and `diff` only
 reads files inside the served data file's directory.
+
+## From a table: the first sheet
+
+Most lineage data starts life as a table, not as keifu JSON. Paste
+one and ask:
+
+> Turn this CSV into a lineage chart. Columns: parent code / child
+> code / qty / name.
+>
+> *(paste the CSV)*
+
+- `sheet_from_table` makes the whole trip in one call — map the
+  columns, convert, validate, render — and answers with a bundle:
+  a PNG image (the face hosts display), the SVG original, the
+  issues list, the converted keifu JSON and a Mermaid fallback.
+- Column mapping is a fixed header dictionary (parent / child /
+  qty / name, in English and Japanese). When the parent and child
+  columns cannot be resolved unambiguously, the tool returns a
+  mapping proposal and stops — nothing is converted on a guess.
+  Pass `mapping` to settle it.
+- `from_table` converts only (JSON + issues); `render` redraws
+  the loaded lineage as the same PNG / SVG / Mermaid bundle.
+- A converted table is held in the session only, under the file
+  name `(session table)`, and becomes the default, so the query
+  tools above can follow up on it. Nothing is written to disk —
+  the read-only claim stays literal.
+- PNG text is drawn with system fonts: on a machine without CJK
+  fonts, Japanese labels can garble in the PNG. The SVG is
+  unaffected.
+- The PNG step is the one place a second dependency enters:
+  `@resvg/resvg-js` rasterizes the SVG, because MCP hosts display
+  raster images in the conversation but not SVG. It is isolated
+  in `keifu-render.mjs`.
 
 ## The family
 
@@ -79,11 +118,13 @@ One grammar, several readers. The readers now include agents.
 
 ```sh
 npm install
-npm test        # node --test (11 tests, real stdio round trips)
+npm test        # node --test (19 tests, real stdio round trips)
 ```
 
-The only dependency is `@taisukey/keifu-tui`, imported through its
-`/core` subpath; every answer carries `"schema": 1`, and a mismatch is
+The query engine dependency is `@taisukey/keifu-tui`, imported
+through its `/core` subpath; chart rendering adds
+`@resvg/resvg-js` for the SVG-to-PNG step, isolated in
+`keifu-render.mjs`. Every answer carries `"schema": 1`, and a mismatch is
 reported to the agent as an error rather than passing silently. This
 server exposes that query engine. The MCP transport itself is hand-rolled
 newline-delimited JSON-RPC 2.0 — no SDK.

@@ -1,6 +1,6 @@
 ---
 name: keifu-mcp
-description: Let an AI agent ask questions of keifu lineage data (parts/BOM, revisions, family or school lineages) through the Model Context Protocol, using the keifu-mcp server — eleven read-only tools (ancestors, descendants, path, node, search, roots, leaves, stats, where_used, qty, diff) over stdio, with answers that carry their evidence. Use when the user wants an MCP client (Claude Code, Cursor, Opencode, or another agent) to query a lineage JSON file, check where a part is used, roll up quantities, or diff two lineage files — without driving a screen and with no write access.
+description: Let an AI agent ask questions of keifu lineage data (parts/BOM, revisions, family or school lineages) through the Model Context Protocol, using the keifu-mcp server — sixteen tools over stdio: eleven read-only questions (ancestors, descendants, path, node, search, roots, leaves, stats, where_used, qty, diff) with answers that carry their evidence, two text renders (to_mermaid, to_dot), and a table entrance (sheet_from_table, from_table, render) that turns a parent-child CSV/TSV into a chart held in the session only. Use when the user wants an MCP client (Claude Code, Cursor, Opencode, or another agent) to query a lineage JSON file, check where a part is used, roll up quantities, diff two lineage files, or turn a parent-child table into a lineage chart — without driving a screen and with no write access.
 ---
 
 # keifu-mcp
@@ -9,13 +9,15 @@ keifu-mcp is an MCP server for [keifu](https://github.com/taisukey/keifu)
 lineage data. keifu declares a lineage — a bill of materials, a
 family tree, a dependency graph — as one JSON file. keifu-tui lets
 a human check it in the terminal; keifu-mcp opens the same data to
-AI agents through the Model Context Protocol: eleven read-only
-tools, answers with evidence (depth and the edges they came
-through), no write verbs, no screen driving.
+AI agents through the Model Context Protocol: sixteen tools —
+eleven read-only questions, answers with evidence (depth and the
+edges they came through), two text renders, and a table entrance
+that turns a parent-child table into a chart. No write verbs,
+no screen driving.
 
 The query engine is `@taisukey/keifu-tui`'s `/core`; the MCP
 transport is hand-rolled newline-delimited JSON-RPC 2.0 over stdio
-— no SDK. Current version: 0.4.2. MIT licensed. Requires Node.js
+— no SDK. Current version: 0.5.0. MIT licensed. Requires Node.js
 18 or later. Listed on the official MCP registry as
 `io.github.taisukey/keifu-mcp`.
 
@@ -45,7 +47,7 @@ Do not use keifu-mcp when:
 ## Run it
 
 ```sh
-npx @taisukey/keifu-mcp@0.4.2 path/to/your-lineage.json
+npx @taisukey/keifu-mcp@0.5.0 path/to/your-lineage.json
 ```
 
 The server speaks MCP over stdio. Point your agent at it, for
@@ -55,7 +57,7 @@ example in Opencode (`~/.config/opencode/opencode.jsonc`):
 "mcp": {
   "keifu": {
     "type": "local",
-    "command": ["npx", "-y", "@taisukey/keifu-mcp@0.4.2", "/absolute/path/to/bom.json"],
+    "command": ["npx", "-y", "@taisukey/keifu-mcp@0.5.0", "/absolute/path/to/bom.json"],
     "enabled": true
   }
 }
@@ -81,6 +83,18 @@ that file's directory.
 | `where_used` | `id` | Direct users of a node, with quantities |
 | `qty` | `id`, `of` (optional) | Quantity roll-up for one unit, or one part with `of` |
 | `diff` | `other_file` | Added, removed and changed nodes and edges |
+| `to_mermaid` | — | The lineage as a Mermaid flowchart (text) |
+| `to_dot` | — | The lineage as Graphviz DOT (text) |
+| `sheet_from_table` | `text` or `file`, `mapping` (optional) | A parent-child table (CSV/TSV) as a chart, in one call: PNG, SVG, issues, JSON, Mermaid |
+| `from_table` | `text` or `file`, `mapping` (optional) | A parent-child table converted to keifu JSON, with its issues |
+| `render` | — | The loaded lineage as a chart (PNG, SVG, Mermaid) |
+
+A converted table is held in the session only, under the file
+name `(session table)`, and becomes the default for follow-up
+questions; nothing is written to disk. Column mapping uses a
+fixed header dictionary (English and Japanese); when the parent
+and child columns cannot be resolved unambiguously, a mapping
+proposal is returned and nothing is converted.
 
 Every answer carries `"schema": 1`; a mismatch is reported to the
 agent as an error rather than passing silently. List answers are
@@ -113,8 +127,9 @@ tools read:
 ## What it does not do
 
 - No write verbs: no tool creates, edits or deletes nodes, edges
-  or files. To change the data, change the file by other means
-  and restart the server.
+  or files. The table tools hold their conversion in session
+  memory only — it vanishes when the server stops. To change the
+  data, change the file by other means and restart the server.
 - No screen driving: it never opens or operates keifu, keifu-tui
   or any other viewer. Agents ask the lineage; people look at it.
 - No fetching and no other files: one served file, and `diff`
@@ -125,9 +140,10 @@ tools read:
 
 ## Common mistakes
 
-- **Expecting a write tool.** There are eleven tools and all of
-  them read. An agent that needs to change the lineage must say
-  so outside this server.
+- **Expecting a write tool.** There are sixteen tools and none
+  of them writes to disk; the table tools keep their conversion
+  in the session only. An agent that needs to change the lineage
+  must say so outside this server.
 - **Passing a relative data path.** Client configs start the
   server from an unrelated working directory. Give the absolute
   path to the lineage file.
