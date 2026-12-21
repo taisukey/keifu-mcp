@@ -3,7 +3,7 @@
   "name": "io.github.taisukey/keifu-mcp",
   "title": "keifu-mcp",
   "description": "Personal, experimental, read-only MCP server for local keifu lineage JSON. Start via npx with path.",
-  "version": "0.5.0",
+  "version": "0.5.1",
   "repository": {
     "url": "https://github.com/taisukey/keifu-mcp",
     "source": "github"
@@ -14,7 +14,7 @@
       "registryType": "npm",
       "registryBaseUrl": "https://registry.npmjs.org",
       "identifier": "@taisukey/keifu-mcp",
-      "version": "0.5.0",
+      "version": "0.5.1",
       "runtimeHint": "npx",
       "transport": {
         "type": "stdio"

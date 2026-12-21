@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.5.1 (2026-12-21)
+
+- Documentation only: the README recipe section gains a short case
+  from real work (a production parts lineage drawn with the
+  first-sheet tools, described by shape and counts only). No code
+  changes.
+
 ## 0.5.0 (2026-12-21)
 
 - New first-sheet tools: `sheet_from_table` turns a parent-child
