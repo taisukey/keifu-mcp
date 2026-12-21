@@ -100,6 +100,22 @@ one and ask:
   raster images in the conversation but not SVG. It is isolated
   in `keifu-render.mjs`.
 
+### A case from real work
+
+**A working bill of materials, read in the keifu grammar**
+
+- A bill of materials (BOM) used in real work is converted into
+  the keifu grammar (grammar 1) and used as-is
+- Size of the converted data: 57 nodes / 18 edges (as of 2026-12-15)
+- The conversion is read-only, and the real data stays on a local
+  machine only (owner-only file permissions; never placed in a
+  public repository)
+- Through the agent-facing entrance (keifu-mcp), the BOM answers
+  questions without opening a screen: where a part is used, how
+  many are needed in total
+- No part names or catalogue contents appear in this case study —
+  only the shape and the counts
+
 ## The family
 
 - [keifu](https://github.com/taisukey/keifu) — the grammar and the 2D renderer (reading)
