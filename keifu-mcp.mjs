@@ -14,6 +14,8 @@
  * keifu-table.mjs + keifu-render.mjs) converts a pasted CSV/TSV table
  * into a chart in one call; converted data is held in memory only and
  * nothing is written to disk, so the read-only claim stands.
+ * from_transcript (keifu-transcript.mjs) is the same entrance for
+ * meeting transcripts (WebVTT / SRT).
  */
 import { createInterface } from "node:readline";
 import { readFileSync, realpathSync } from "node:fs";
@@ -21,6 +23,7 @@ import { basename, dirname, resolve, sep } from "node:path";
 import { pathToFileURL } from "node:url";
 import * as core from "@taisukey/keifu-tui/core";
 import { convertTable, MAX_TEXT_CHARS, MAX_FILE_BYTES } from "./keifu-table.mjs";
+import { convertTranscript, MAX_TRANSCRIPT_CHARS, MAX_TRANSCRIPT_BYTES } from "./keifu-transcript.mjs";
 import { renderChart } from "./keifu-render.mjs";
 
 const { loadData, validate, formatProblems, runQuery, runDiff, QUERY_VERBS } = core;
@@ -242,6 +245,22 @@ tools.push(
     description: "Render the loaded lineage as a chart: PNG image, SVG original and Mermaid fallback, with the issues list.",
     inputSchema: { type: "object", properties: { ...FILE_PROP } },
   },
+  {
+    name: "from_transcript",
+    description: "Convert a meeting transcript (WebVTT or SRT, as exported by Zoom, Meet or Teams) to keifu JSON: " +
+      "the meeting as root, each utterance a node labelled with its speaker, consecutive utterances chained with \"next\" edges " +
+      "that carry the silence between them. Utterances without an attributed speaker are kept under \"[不明]\", never dropped; " +
+      "when no cue carries attribution the conversion still succeeds and the answer's warnings say so. " +
+      "The result is held in this session (file name \"(session table)\", made the default), so render and the query verbs can follow up.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        text: { type: "string", description: "The transcript itself, pasted (WebVTT or SRT)." },
+        file: { type: "string", description: "Or: a .vtt/.srt file inside the served data directory." },
+        title: { type: "string", description: "Optional label for the meeting root node." },
+      },
+    },
+  },
 );
 
 /** Resolve a table file inside the served directory, same discipline
@@ -353,6 +372,64 @@ function fromTable(args) {
   ];
 }
 
+/** Resolve a transcript file inside the served directory, same
+ *  discipline as confineTableFile with .vtt/.srt extensions. */
+export function confineTranscriptFile(name, servedDir) {
+  const reject = () => {
+    throw new Error("transcript file must be a .vtt or .srt file inside the served data directory");
+  };
+  if (typeof name !== "string" || !name || !/\.(vtt|srt)$/i.test(name)) reject();
+  for (const base of [servedDir, process.cwd()]) {
+    let real;
+    try { real = realpathSync(resolve(base, name)); } catch { continue; }
+    if (real.startsWith(servedDir + sep)) return real;
+  }
+  reject();
+}
+
+function transcriptText(args) {
+  if (typeof args.text === "string") {
+    if (args.text.length > MAX_TRANSCRIPT_CHARS)
+      throw new Error(`transcript text is too large: ${args.text.length} characters (limit ${MAX_TRANSCRIPT_CHARS})`);
+    return args.text;
+  }
+  if (typeof args.file === "string") {
+    const { dir } = served.get(defaultFile);
+    const path = confineTranscriptFile(args.file, dir);
+    const buf = readFileSync(path);
+    if (buf.length > MAX_TRANSCRIPT_BYTES)
+      throw new Error(`transcript file is too large: ${buf.length} bytes (limit ${MAX_TRANSCRIPT_BYTES})`);
+    return buf.toString("utf8");
+  }
+  throw new Error('needs "text" (pasted WebVTT/SRT) or "file" (a .vtt/.srt in the served directory)');
+}
+
+/** Convert the caller's transcript and hold the result as the
+ *  session's default lineage, exactly like a converted table. */
+function fromTranscript(args) {
+  const conv = convertTranscript(transcriptText(args), { title: args.title });
+  const fallback = served.get(defaultFile);
+  served.set(SESSION_FILE, { data: conv.data, dir: fallback.dir });
+  defaultFile = SESSION_FILE;
+  const problems = validate(conv.data);
+  const summary = {
+    schema: 1,
+    tool: "from_transcript",
+    status: "ok",
+    format: conv.format,
+    nodes: conv.data.nodes.length,
+    edges: conv.data.edges.length,
+    speakers: conv.speakers,
+    issues: problems.map((p) => ({ kind: p.kind, text: issueText(p) })),
+    warnings: conv.warnings,
+    held_as: SESSION_FILE,
+  };
+  return [
+    { type: "text", text: JSON.stringify(summary) },
+    { type: "text", text: "keifu JSON:\n" + JSON.stringify(conv.data) },
+  ];
+}
+
 const send = (msg) => process.stdout.write(JSON.stringify(msg) + "\n");
 const reply = (id, result) => send({ jsonrpc: "2.0", id, result });
 const fail = (id, code, message) => send({ jsonrpc: "2.0", id, error: { code, message } });
@@ -360,6 +437,7 @@ const fail = (id, code, message) => send({ jsonrpc: "2.0", id, error: { code, me
 async function callTool(name, args = {}) {
   if (name === "sheet_from_table") return sheetFromTable(args);
   if (name === "from_table") return fromTable(args);
+  if (name === "from_transcript") return fromTranscript(args);
   if (name === "render") {
     const { data } = pickFile(args);
     return chartContent(data, validate(data), { tool: "render" });

@@ -1,0 +1,23 @@
+1
+00:00:01,000 --> 00:00:05,000
+Aoki: Let us start with the delivery schedule for the spring parts order.
+
+2
+00:00:06,000 --> 00:00:11,000
+Bennet: The pistons arrive on the twelfth, the crankshafts a week later.
+
+3
+00:00:12,000 --> 00:00:18,000
+Carla: Then the assembly bench is free from the fifteenth onward.
+
+4
+00:00:19,000 --> 00:00:24,000
+Aoki: Good. Let us check the warehouse count before we commit.
+
+5
+00:05:24,000 --> 00:05:30,000
+Sorry, the call dropped on my side for a while.
+
+6
+00:05:31,000 --> 00:05:37,000
+Bennet: No problem. The count came back while you were away: all present.

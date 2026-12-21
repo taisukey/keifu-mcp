@@ -58,6 +58,7 @@ Claude Code や Cursor など、他の MCP クライアントでも同じコマ�
 | `sheet_from_table` | `text` または `file`、`mapping`（任意） | 親子表（CSV/TSV）を1往復で系譜図に |
 | `from_table` | `text` または `file`、`mapping`（任意） | 親子表を keifu JSON へ変換し、issues と一緒に |
 | `render` | — | 読み込み中の系譜を図で（PNG、SVG、Mermaid） |
+| `from_transcript` | `text` または `file`、`title`（任意） | 会議の文字起こし（WebVTT/SRT、Zoom・Meet・Teams の書き出し）を keifu JSON へ変換し、issues と一緒に |
 
 データファイルは起動時に検証されます。重複 id、宙ぶらりんの辺、循環は
 名前で報告され、サーバは起動を拒みます。黙って直すことはせず、

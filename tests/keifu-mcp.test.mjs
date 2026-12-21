@@ -18,7 +18,7 @@ function rpc(requests, file = "examples/sample-parts.json") {
   });
 }
 
-test("initialize and tools/list expose the 16 tools", async () => {
+test("initialize and tools/list expose the 17 tools", async () => {
   const [init, list] = await rpc([
     { jsonrpc: "2.0", id: 1, method: "initialize", params: { protocolVersion: "2024-11-05" } },
     { jsonrpc: "2.0", id: 2, method: "tools/list" },
@@ -27,7 +27,7 @@ test("initialize and tools/list expose the 16 tools", async () => {
   assert.deepEqual(list.result.tools.map((t) => t.name), [
     "ancestors", "descendants", "path", "node", "search", "roots",
     "leaves", "stats", "where_used", "qty", "to_mermaid", "to_dot", "diff",
-    "sheet_from_table", "from_table", "render",
+    "sheet_from_table", "from_table", "render", "from_transcript",
   ]);
 });
 

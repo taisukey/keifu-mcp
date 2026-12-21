@@ -59,6 +59,7 @@ their own config shape.
 | `sheet_from_table` | `text` or `file`, `mapping` (optional) | A parent-child table (CSV/TSV) as a chart, in one call |
 | `from_table` | `text` or `file`, `mapping` (optional) | A parent-child table converted to keifu JSON, with its issues |
 | `render` | — | The loaded lineage as a chart (PNG, SVG, Mermaid) |
+| `from_transcript` | `text` or `file`, `title` (optional) | A meeting transcript (WebVTT/SRT, as exported by Zoom, Meet or Teams) converted to keifu JSON, with its issues |
 
 The data file is validated on startup: duplicate ids, dangling edges
 and cycles are reported by name and the server refuses to start.
