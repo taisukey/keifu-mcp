@@ -5,7 +5,7 @@ import { deflateRawSync } from "node:zlib";
 import { mkdtempSync, mkdirSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { readXlsx, readSqlite, rowsToCsv } from "../keifu-workbook.mjs";
+import { readXlsx, readSqlite, rowsToCsv, xmlUnescape, MAX_ROWS } from "../keifu-workbook.mjs";
 import { convertTable } from "../keifu-table.mjs";
 
 const sqlite = await import("node:sqlite").catch(() => null);
@@ -215,3 +215,142 @@ test("sheet_from_table: .xlsx renders the same chart bundle as CSV", async () =>
   assert.ok(blocks(reply).find((b) => b.type === "image"), "PNG present");
   assert.equal(summaryOf(reply).source.format, "xlsx");
 });
+
+/* ---- dates, merged cells, hostile input (DS review fixes) -------- */
+
+const DATES_SHARED = ["parent_code", "child_code", "when", "note"];
+const datesSst = `<?xml version="1.0"?><sst xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">` +
+  DATES_SHARED.map((s) => `<si><t>${s}</t></si>`).join("") + "</sst>";
+const datesStyles = `<?xml version="1.0"?><styleSheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">` +
+  `<numFmts count="1"><numFmt numFmtId="164" formatCode="yyyy/mm/dd"/></numFmts>` +
+  `<cellXfs count="3"><xf numFmtId="0"/><xf numFmtId="14"/><xf numFmtId="164"/></cellXfs></styleSheet>`;
+const datesSheet = `<?xml version="1.0"?><worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><sheetData>` +
+  `<row r="1"><c r="A1" t="s"><v>0</v></c><c r="B1" t="s"><v>1</v></c><c r="C1" t="s"><v>2</v></c><c r="D1" t="s"><v>3</v></c></row>` +
+  // A/B: plain codes. C: built-in date format (style 1). D: custom date format (style 2), with a time.
+  `<row r="2"><c r="A2" t="s"><v>0</v></c><c r="B2" t="s"><v>1</v></c><c r="C2" s="1"><v>45292</v></c><c r="D2" s="2"><v>45292.5</v></c></row>` +
+  // An unstyled serial stays a literal number.
+  `<row r="3"><c r="A3" t="s"><v>0</v></c><c r="B3" t="s"><v>1</v></c><c r="C3" s="0"><v>45292</v></c></row>` +
+  "</sheetData></worksheet>";
+const datesWorkbook = `<?xml version="1.0"?><workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><sheets>` +
+  `<sheet name="Dates" sheetId="1" r:id="rId1"/></sheets></workbook>`;
+const datesRels = `<?xml version="1.0"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">` +
+  `<Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet1.xml"/></Relationships>`;
+const XLSX_DATES = zip([
+  ["xl/workbook.xml", datesWorkbook],
+  ["xl/_rels/workbook.xml.rels", datesRels],
+  ["xl/sharedStrings.xml", datesSst],
+  ["xl/styles.xml", datesStyles],
+  ["xl/worksheets/sheet1.xml", datesSheet],
+]);
+
+test("readXlsx: date-formatted serials become ISO dates, with a warning", () => {
+  const book = readXlsx(XLSX_DATES);
+  assert.equal(book.rows[1][2], "2024-01-01", "built-in format 14 converts");
+  assert.equal(book.rows[1][3], "2024-01-01T12:00:00", "custom format converts, time kept");
+  assert.equal(book.rows[2][2], "45292", "unstyled serial stays literal");
+  assert.ok(book.warnings.some((w) => /2 date cell\(s\) were converted/.test(w)), book.warnings.join("; "));
+});
+
+const mergedSheet = `<?xml version="1.0"?><worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><sheetData>` +
+  `<row r="1"><c r="A1" t="s"><v>0</v></c></row>` +
+  `<row r="2"><c r="A2" t="s"><v>4</v></c><c r="B2" t="s"><v>5</v></c></row>` +
+  `</sheetData><mergeCells count="1"><mergeCell ref="A1:B1"/></mergeCells></worksheet>`;
+const XLSX_MERGED = zip([
+  ["xl/workbook.xml", datesWorkbook],
+  ["xl/_rels/workbook.xml.rels", datesRels],
+  ["xl/sharedStrings.xml", sst],
+  ["xl/worksheets/sheet1.xml", mergedSheet],
+]);
+
+test("readXlsx: a merged range is filled from its top-left cell and warned about", () => {
+  const book = readXlsx(XLSX_MERGED);
+  assert.equal(book.rows[0][0], "parent_code");
+  assert.equal(book.rows[0][1], "parent_code", "top-left value filled across the merge");
+  assert.ok(book.warnings.some((w) => /merged cell range\(s\) A1:B1/.test(w)), book.warnings.join("; "));
+});
+
+test("xmlUnescape: out-of-range numeric references become U+FFFD, never a throw", () => {
+  assert.equal(xmlUnescape("a&#xD800;b&#1114112;c&#65;"), "a�b�cA");
+  const evilSst = `<?xml version="1.0"?><sst xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">` +
+    `<si><t>parent_code</t></si><si><t>child_code</t></si><si><t>x&#xD800;y</t></si></sst>`;
+  const evilSheet = sheetXml([
+    [{ t: "s", v: S(0) }, { t: "s", v: S(1) }],
+    [{ t: "s", v: S(2) }, { t: "s", v: S(2) }],
+  ]);
+  const book = readXlsx(zip([
+    ["xl/workbook.xml", datesWorkbook],
+    ["xl/_rels/workbook.xml.rels", datesRels],
+    ["xl/sharedStrings.xml", evilSst],
+    ["xl/worksheets/sheet1.xml", evilSheet],
+  ]));
+  assert.equal(book.rows[1][0], "x�y");
+});
+
+test("readXlsx: an entry that expands past the cap is refused before inflation", () => {
+  const big = "x".repeat(17 * 1024 * 1024); // > MAX_ENTRY_BYTES, deflates to almost nothing
+  const bomb = zip([
+    ["xl/workbook.xml", datesWorkbook],
+    ["xl/_rels/workbook.xml.rels", datesRels],
+    ["xl/sharedStrings.xml", big],
+    ["xl/worksheets/sheet1.xml", emptySheet],
+  ]);
+  assert.ok(bomb.length < 1024 * 1024, "the bomb itself is small on disk");
+  assert.throws(() => readXlsx(bomb), /too large when expanded/);
+});
+
+test("readXlsx: a central directory that lies about its expanded size still hits the cap", () => {
+  const big = "y".repeat(17 * 1024 * 1024);
+  const bomb = zip([
+    ["xl/workbook.xml", datesWorkbook],
+    ["xl/_rels/workbook.xml.rels", datesRels],
+    ["xl/sharedStrings.xml", big],
+    ["xl/worksheets/sheet1.xml", emptySheet],
+  ]);
+  // Patch the sharedStrings central record: name sits at record+46,
+  // the uncompressed-size field at record+24. Claim 100 bytes.
+  const nameAt = bomb.lastIndexOf(Buffer.from("xl/sharedStrings.xml"));
+  bomb.writeUInt32LE(100, nameAt - 46 + 24);
+  assert.throws(() => readXlsx(bomb), /too large when expanded/);
+});
+
+test("readSqlite: row cap truncates loudly, never silently",
+  { skip: !sqlite && "node:sqlite unavailable on this runtime" }, async () => {
+    const dir = mkdtempSync(join(tmpdir(), "keifu-wb-big-"));
+    const path = join(dir, "big.db");
+    const db = new sqlite.DatabaseSync(path);
+    db.exec("CREATE TABLE big (n INTEGER)");
+    db.exec("BEGIN");
+    const ins = db.prepare("INSERT INTO big VALUES (?)");
+    for (let i = 0; i < MAX_ROWS + 500; i++) ins.run(i);
+    db.exec("COMMIT");
+    db.close();
+    const book = await readSqlite(path);
+    assert.equal(book.truncated, true);
+    assert.equal(book.rows.length, MAX_ROWS + 1, "header + capped rows");
+    assert.ok(book.warnings.some((w) => /more than 10000 rows/.test(w)), book.warnings.join("; "));
+  });
+
+test("readSqlite: the file-size cap applies before the database is opened",
+  { skip: !sqlite && "node:sqlite unavailable on this runtime" }, async () => {
+    const dir = mkdtempSync(join(tmpdir(), "keifu-wb-fat-"));
+    const path = join(dir, "fat.db");
+    const db = new sqlite.DatabaseSync(path);
+    db.exec("CREATE TABLE fat (payload BLOB)");
+    db.prepare("INSERT INTO fat VALUES (?)").run(new Uint8Array(2 * 1024 * 1024));
+    db.close();
+    await assert.rejects(() => readSqlite(path), /table file is too large/);
+  });
+
+test("readSqlite: BLOB cells warn and big integers keep every digit",
+  { skip: !sqlite && "node:sqlite unavailable on this runtime" }, async () => {
+    const dir = mkdtempSync(join(tmpdir(), "keifu-wb-types-"));
+    const path = join(dir, "types.db");
+    const db = new sqlite.DatabaseSync(path);
+    db.exec("CREATE TABLE types (id INTEGER, payload BLOB)");
+    db.prepare("INSERT INTO types VALUES (?, ?)").run(9007199254740993n, new Uint8Array([1, 2, 3]));
+    db.close();
+    const book = await readSqlite(path);
+    assert.equal(book.rows[1][0], "9007199254740993", "2^53+1 survives exactly");
+    assert.equal(book.rows[1][1], "");
+    assert.ok(book.warnings.some((w) => /BLOB/.test(w)), book.warnings.join("; "));
+  });
