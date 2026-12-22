@@ -488,3 +488,66 @@ test("readSqlite: a locked database is refused as locked, not as unreadable",
     db.close();
     assert.equal((await readSqlite(path)).rows[1][0], "x", "readable again once free");
   });
+
+/* ---- loop-4 debug cycle: one table, three formats, one answer ----- */
+
+test("cross-format: the same table via CSV text, .xlsx and .sqlite converts identically",
+  { skip: !sqlite && "node:sqlite unavailable on this runtime" }, async () => {
+    // A fractional qty and a missing-word qty: the two places the
+    // three storage types are most likely to drift apart.
+    const csv = "parent_code,child_code,qty\nENG,PST,2.5\nENG,CRK,unknown\n";
+    const shared = ["parent_code", "child_code", "qty", "ENG", "PST", "CRK", "unknown"];
+    const sstX = `<?xml version="1.0"?><sst xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">` +
+      shared.map((s) => `<si><t>${s}</t></si>`).join("") + "</sst>";
+    const sheetX = sheetXml([
+      [{ t: "s", v: S(0) }, { t: "s", v: S(1) }, { t: "s", v: S(2) }],
+      [{ t: "s", v: S(3) }, { t: "s", v: S(4) }, { v: "<v>2.5</v>" }],
+      [{ t: "s", v: S(3) }, { t: "s", v: S(5) }, { t: "s", v: S(6) }],
+    ]);
+    const fromCsv = convertTable(csv);
+    const fromXlsx = convertTable(rowsToCsv(readXlsx(zip([
+      ["xl/workbook.xml", datesWorkbook],
+      ["xl/_rels/workbook.xml.rels", datesRels],
+      ["xl/sharedStrings.xml", sstX],
+      ["xl/worksheets/sheet1.xml", sheetX],
+    ])).rows));
+    const dir = mkdtempSync(join(tmpdir(), "keifu-wb-xfmt-"));
+    const dbPath = join(dir, "fmt.db");
+    const db = new sqlite.DatabaseSync(dbPath);
+    db.exec("CREATE TABLE t (parent_code TEXT, child_code TEXT, qty REAL)");
+    db.prepare("INSERT INTO t VALUES (?, ?, ?)").run("ENG", "PST", 2.5);
+    db.prepare("INSERT INTO t VALUES (?, ?, ?)").run("ENG", "CRK", "unknown");
+    db.close();
+    const fromSqlite = convertTable(rowsToCsv((await readSqlite(dbPath)).rows));
+    assert.equal(fromCsv.ok && fromXlsx.ok && fromSqlite.ok, true);
+    assert.deepEqual(fromXlsx.data, fromCsv.data);
+    assert.deepEqual(fromSqlite.data, fromCsv.data);
+    assert.equal(fromCsv.data.edges[0].qty, 2.5);
+    assert.equal(fromCsv.data.edges[1].missing, "unknown");
+  });
+
+test("from_table: workbook warnings reach the answer (dates workbook over stdio)", async () => {
+  const dir2 = mkdtempSync(join(tmpdir(), "keifu-wb-warn2-"));
+  writeFileSync(join(dir2, "data.json"),
+    JSON.stringify({ grammar: 1, nodes: [{ id: "a", label: "A" }], edges: [] }));
+  const sstW = `<?xml version="1.0"?><sst xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">` +
+    ["parent_code", "child_code", "child_name", "ENG", "PST"].map((s) => `<si><t>${s}</t></si>`).join("") + "</sst>";
+  const sheetW = `<?xml version="1.0"?><worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><sheetData>` +
+    `<row r="1"><c r="A1" t="s"><v>0</v></c><c r="B1" t="s"><v>1</v></c><c r="C1" t="s"><v>2</v></c></row>` +
+    `<row r="2"><c r="A2" t="s"><v>3</v></c><c r="B2" t="s"><v>4</v></c><c r="C2" s="1"><v>45292</v></c></row>` +
+    "</sheetData></worksheet>";
+  writeFileSync(join(dir2, "dates.xlsx"), zip([
+    ["xl/workbook.xml", datesWorkbook],
+    ["xl/_rels/workbook.xml.rels", datesRels],
+    ["xl/sharedStrings.xml", sstW],
+    ["xl/styles.xml", datesStyles],
+    ["xl/worksheets/sheet1.xml", sheetW],
+  ]));
+  const [reply2] = await converse(
+    [call(1, "from_table", { file: "dates.xlsx" })], join(dir2, "data.json"));
+  assert.equal(reply2.result.isError, undefined, blocks(reply2)[0].text);
+  const summary = summaryOf(reply2);
+  assert.equal(summary.status, "ok");
+  assert.ok(summary.warnings.some((w) => /date cell\(s\) were converted/.test(w)),
+    "the workbook reader's warning survived the merge into the answer: " + summary.warnings.join("; "));
+});

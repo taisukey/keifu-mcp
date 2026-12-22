@@ -11,9 +11,10 @@
 
 keifu は系譜——部品表、家系図、依存グラフ——を JSON 1枚で宣言します。
 keifu-tui はそれをターミナルで確かめる道具です。keifu-mcp は同じデータを
-Model Context Protocol 経由で AI エージェントへ開きます。道具は16個——
+Model Context Protocol 経由で AI エージェントへ開きます。道具は17個——
 読み取り専用の問いが11個、答えには根拠（深さと、辿った辺）が付き、
-テキスト描画が2個、そして親子表を系譜図に変える表の入口が3個。
+テキスト描画が2個、親子表を系譜図に変える表の入口が3個、そして
+会議の文字起こしを系譜に変える入口が1個。
 書き込みの動詞も画面運転もありません。
 
 ## 試す
@@ -186,7 +187,7 @@ npx @taisukey/keifu-mcp path/to/your-lineage.json --http --root path/to/data-dir
 
 ```sh
 npm install
-npm test        # node --test（テスト56件：stdio の実往復、ブックの標本、HTTP プローブ）
+npm test        # node --test（テスト68件：stdio の実往復、ブックの標本、HTTP プローブ）
 ```
 
 クエリエンジンの依存は `@taisukey/keifu-tui` で、`/core` サブパスから

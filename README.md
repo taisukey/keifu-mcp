@@ -12,10 +12,11 @@ Agents ask the lineage instead of driving a screen.
 keifu declares a lineage — a bill of materials, a family tree, a
 dependency graph — as one JSON file. keifu-tui lets a human check it in
 the terminal. keifu-mcp opens the same data to AI agents through the
-Model Context Protocol: sixteen tools — eleven read-only questions,
+Model Context Protocol: seventeen tools — eleven read-only questions,
 answers with evidence (depth and the edges they came through), two
-text renders, and a table entrance that turns a parent-child table
-into a chart. No write verbs, no screen driving.
+text renders, a three-tool table entrance that turns a parent-child
+table into a chart, and a transcript entrance that does the same for
+a meeting transcript. No write verbs, no screen driving.
 
 ## Try it
 
@@ -192,7 +193,7 @@ One grammar, several readers. The readers now include agents.
 
 ```sh
 npm install
-npm test        # node --test (56 tests: stdio round trips, workbook fixtures, HTTP probes)
+npm test        # node --test (68 tests: stdio round trips, workbook fixtures, HTTP probes)
 ```
 
 The query engine dependency is `@taisukey/keifu-tui`, imported
