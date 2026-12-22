@@ -441,3 +441,50 @@ test("readXlsx: formula cells without a cached value and error cells read as emp
   assert.ok(book.warnings.some((w) => /1 formula cell\(s\) had no cached value/.test(w)), book.warnings.join("; "));
   assert.ok(book.warnings.some((w) => /1 error cell\(s\)/.test(w)), book.warnings.join("; "));
 });
+
+/* ---- loop-2 debug cycle: WAL sidecar, locked database ------------- */
+
+test("readSqlite: a WAL database read without its -wal sidecar warns that rows may be missing",
+  { skip: !sqlite && "node:sqlite unavailable on this runtime" }, async () => {
+    const { spawnSync } = await import("node:child_process");
+    const dir = mkdtempSync(join(tmpdir(), "keifu-wb-wal-"));
+    const path = join(dir, "wal.db");
+    // Build a WAL database whose newest row lives only in the -wal
+    // sidecar: a child process inserts it and exits without closing
+    // (a clean close would checkpoint and delete the sidecar).
+    const child = spawnSync("node", ["--input-type=module", "-e", `
+      import { DatabaseSync } from "node:sqlite";
+      const db = new DatabaseSync(${JSON.stringify(path)});
+      db.exec("PRAGMA journal_mode=WAL");
+      db.exec("CREATE TABLE t (a TEXT)");
+      db.prepare("INSERT INTO t VALUES (?)").run("checkpointed");
+      db.exec("PRAGMA wal_checkpoint(TRUNCATE)");
+      db.prepare("INSERT INTO t VALUES (?)").run("only-in-wal");
+      process.exit(0);
+    `], { encoding: "utf8" });
+    assert.equal(child.status, 0, child.stderr);
+    // With the sidecar present, SQLite replays it: both rows, no warning.
+    const whole = await readSqlite(path);
+    assert.equal(whole.rows.length, 3);
+    assert.ok(!whole.warnings.some((w) => /WAL mode/.test(w)), whole.warnings.join("; "));
+    // A copy of the main file alone reads the older state — loudly.
+    const copy = join(dir, "wal-copy.db");
+    writeFileSync(copy, await import("node:fs").then((fs) => fs.readFileSync(path)));
+    const stale = await readSqlite(copy);
+    assert.deepEqual(stale.rows, [["a"], ["checkpointed"]]);
+    assert.ok(stale.warnings.some((w) => /WAL mode/.test(w) && /checkpointed/.test(w)), stale.warnings.join("; "));
+  });
+
+test("readSqlite: a locked database is refused as locked, not as unreadable",
+  { skip: !sqlite && "node:sqlite unavailable on this runtime" }, async () => {
+    const dir = mkdtempSync(join(tmpdir(), "keifu-wb-lock-"));
+    const path = join(dir, "locked.db");
+    const db = new sqlite.DatabaseSync(path);
+    db.exec("CREATE TABLE t (a TEXT)");
+    db.prepare("INSERT INTO t VALUES (?)").run("x");
+    db.exec("BEGIN EXCLUSIVE");
+    await assert.rejects(() => readSqlite(path), /locked by another process/);
+    db.exec("ROLLBACK");
+    db.close();
+    assert.equal((await readSqlite(path)).rows[1][0], "x", "readable again once free");
+  });

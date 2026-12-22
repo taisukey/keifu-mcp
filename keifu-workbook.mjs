@@ -20,7 +20,7 @@
  * reported in warnings instead of passing silently.
  */
 import { inflateRawSync } from "node:zlib";
-import { statSync } from "node:fs";
+import { existsSync, openSync, readSync, closeSync, statSync } from "node:fs";
 import { MAX_FILE_BYTES } from "./keifu-table.mjs";
 
 /** Serialize rows of cell values as CSV text for keifu-table's parser.
@@ -421,6 +421,40 @@ export const SQLITE_UNAVAILABLE =
  *  { tables: [names], name, rows, warnings, truncated } for the
  *  requested table (name or 0-based index; default the first user
  *  table). */
+/** Collapse a node:sqlite failure into a fixed refusal: the generic
+ *  unreadable-file message, or the locked message when SQLite says
+ *  the file is busy (a distinct, known condition — calling a locked
+ *  database "unreadable" would be a wrong answer about the file). */
+function sqliteRefusal(e) {
+  if (e?.errcode === 5)
+    return fail("the database is locked by another process; try again once it is free");
+  return new Error("cannot read that file as a SQLite database");
+}
+
+/** A WAL-mode database keeps its newest rows in a "<file>-wal"
+ *  sidecar until a checkpoint folds them into the main file. When
+ *  the sidecar is present SQLite replays it itself, but a main file
+ *  that was copied on its own reads back an older state with no sign
+ *  that anything is missing. The header alone cannot prove rows were
+ *  lost (a cleanly closed WAL database also has no sidecar), so the
+ *  reader warns conditionally instead of staying silent. Returns the
+ *  warning text, or null. */
+function walSidecarWarning(path) {
+  let fd;
+  try {
+    fd = openSync(path, "r");
+    const head = Buffer.alloc(20);
+    if (readSync(fd, head, 0, 20, 0) < 20) return null;
+    // Header bytes 18/19: file format write/read version; 2 = WAL.
+    if (head[18] !== 2 || head[19] !== 2) return null;
+  } catch { return null; } finally { if (fd !== undefined) closeSync(fd); }
+  let sidecar = 0;
+  try { sidecar = statSync(path + "-wal").size; } catch { /* absent */ }
+  if (sidecar > 0) return null; // SQLite replays a present sidecar itself
+  return "the database is in WAL mode and no -wal sidecar file was found; " +
+    "if this file was copied without its sidecar, rows not yet checkpointed into the main file are missing";
+}
+
 export async function readSqlite(path, table) {
   let size;
   try { size = statSync(path).size; } catch {
@@ -433,7 +467,7 @@ export async function readSqlite(path, table) {
   let db;
   try {
     db = new sqlite.DatabaseSync(path, { readOnly: true });
-  } catch { throw new Error("cannot read that file as a SQLite database"); }
+  } catch (e) { throw sqliteRefusal(e); }
   try {
     const tables = db.prepare(
       "SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%' ORDER BY rowid",
@@ -467,10 +501,12 @@ export async function readSqlite(path, table) {
     if (truncated)
       warnings.push(`table ${JSON.stringify(name)} has more than ${MAX_ROWS} rows; only the first ${MAX_ROWS} were read`);
     if (blobs) warnings.push(`${blobs} BLOB cell(s) were read as empty (no text form)`);
+    const wal = walSidecarWarning(path);
+    if (wal) warnings.push(wal);
     return { tables, name, rows, warnings, truncated };
   } catch (e) {
     if (e?.expose) throw e;
-    throw new Error("cannot read that file as a SQLite database");
+    throw sqliteRefusal(e);
   } finally {
     db.close();
   }
