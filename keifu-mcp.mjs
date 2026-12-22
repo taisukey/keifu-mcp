@@ -19,17 +19,21 @@
  * (.xlsx) or SQLite (.sqlite/.db), read by keifu-workbook.mjs with no
  * added dependency (a minimal zip/XML reader; the built-in
  * node:sqlite, opened read-only).
- * With --http the same tools are served over MCP Streamable HTTP
- * (stateless, POST /mcp), bound to localhost by default. Remote mode
- * is stricter about files: reads are confined to an explicitly
- * configured allowed root (--root), and without one the file-reading
- * tools refuse; a bearer token (--token or KEIFU_MCP_TOKEN) is
- * required to bind beyond localhost.
+ * With --http the same tools are served over MCP Streamable HTTP,
+ * bound to localhost by default. Remote mode is stricter in two
+ * ways. Files: reads are confined to an explicitly configured
+ * allowed root (--root), and without one the file-reading tools
+ * refuse. Requests: a bearer token is always required — pass one
+ * with --token or KEIFU_MCP_TOKEN, or the server generates one at
+ * startup and prints it to stderr — and the Host header must name
+ * the bound host, so a web page cannot reach the listener through
+ * DNS rebinding. Each HTTP session (Mcp-Session-Id) holds its own
+ * converted table; stdio is a single implicit session.
  */
 import { createInterface } from "node:readline";
 import { readFileSync, realpathSync } from "node:fs";
 import { createServer } from "node:http";
-import { timingSafeEqual } from "node:crypto";
+import { randomBytes, randomUUID, timingSafeEqual } from "node:crypto";
 import { basename, dirname, resolve, sep } from "node:path";
 import { pathToFileURL } from "node:url";
 import * as core from "@taisukey/keifu-tui/core";
@@ -148,12 +152,27 @@ export function confineToDir(otherFile, servedDir) {
 /** Served files by basename. One file = the original behaviour; several
  *  files = each tool takes an optional "file" argument naming one of them.
  *  Nothing outside this set is readable, except diff's other_file, which
- *  stays confined to the selected file's directory. */
+ *  stays confined to the selected file's directory. The served set is
+ *  startup configuration, shared by every session and never mutated.
+ *
+ *  What a session converts (a table or transcript held as "(session
+ *  table)" and made its default) is per-session state: stdio has one
+ *  implicit session, and each HTTP session id has its own, so one
+ *  client's converted table never becomes another client's default. */
 const served = new Map();
-let defaultFile;
-function pickFile(args) {
-  const name = args?.file ?? defaultFile;
-  const entry = served.get(name);
+let initialDefaultName;
+function newSessionState() {
+  return { held: new Map(), defaultName: undefined };
+}
+function entryFor(session, name) {
+  return session.held.get(name) ?? served.get(name);
+}
+function currentEntry(session) {
+  return entryFor(session, session.defaultName ?? initialDefaultName);
+}
+function pickFile(session, args) {
+  const name = args?.file ?? session.defaultName ?? initialDefaultName;
+  const entry = entryFor(session, name);
   if (!entry) throw new Error(`unknown file: ${JSON.stringify(name)} (served: ${[...served.keys()].join(", ")})`);
   return entry;
 }
@@ -324,21 +343,25 @@ export function confineTableFile(name, servedDir) {
  *  formats. The source block (format, sheet/table list, which one was
  *  read) travels into the answer, so a caller can pick another sheet
  *  with the "sheet" argument instead of guessing. */
-async function tableSource(args) {
+async function tableSource(session, args) {
   if (typeof args.text === "string") {
     if (args.text.length > MAX_TEXT_CHARS)
       throw new Error(`table text is too large: ${args.text.length} characters (limit ${MAX_TEXT_CHARS})`);
     return { text: args.text, source: { format: "text" } };
   }
   if (typeof args.file === "string") {
-    const { dir } = served.get(defaultFile);
+    const { dir } = currentEntry(session);
     const path = confineTableFile(args.file, dir);
     const ext = path.split(".").pop().toLowerCase();
     if (ext === "sqlite" || ext === "db") {
+      // readSqlite applies the file-size cap itself, before opening.
       const book = await readSqlite(path, args.sheet);
       return {
         text: rowsToCsv(book.rows),
-        source: { format: "sqlite", tables: book.tables, table_used: book.name },
+        source: {
+          format: "sqlite", tables: book.tables, table_used: book.name,
+          ...(book.truncated ? { truncated: true } : {}),
+        },
         warnings: book.warnings,
       };
     }
@@ -350,7 +373,7 @@ async function tableSource(args) {
       return {
         text: rowsToCsv(book.rows),
         source: { format: "xlsx", sheets: book.sheets, sheet_used: book.name },
-        warnings: [],
+        warnings: book.warnings,
       };
     }
     return { text: buf.toString("utf8"), source: { format: ext } };
@@ -370,14 +393,14 @@ function issueText(p) {
  *  default lineage. Returns { conv, problems, source } or { proposal }
  *  (the proposal carries the source block too, so the caller learns
  *  which sheets/tables exist while settling the mapping). */
-async function convertAndHold(args) {
-  const { text, source, warnings } = await tableSource(args);
+async function convertAndHold(session, args) {
+  const { text, source, warnings } = await tableSource(session, args);
   const conv = convertTable(text, args.mapping);
   if (!conv.ok) return { proposal: { ...conv.proposal, source } };
   if (warnings?.length) conv.warnings = [...warnings, ...conv.warnings];
-  const fallback = served.get(defaultFile);
-  served.set(SESSION_FILE, { data: conv.data, dir: fallback.dir });
-  defaultFile = SESSION_FILE;
+  const fallback = currentEntry(session);
+  session.held.set(SESSION_FILE, { data: conv.data, dir: fallback.dir });
+  session.defaultName = SESSION_FILE;
   return { conv, problems: validate(conv.data), source };
 }
 
@@ -407,8 +430,8 @@ async function chartContent(data, problems, extra = {}) {
   return blocks;
 }
 
-async function sheetFromTable(args) {
-  const { conv, problems, proposal, source } = await convertAndHold(args);
+async function sheetFromTable(session, args) {
+  const { conv, problems, proposal, source } = await convertAndHold(session, args);
   if (proposal) return [{ type: "text", text: JSON.stringify(proposal) }];
   return chartContent(conv.data, problems, {
     tool: "sheet_from_table",
@@ -419,8 +442,8 @@ async function sheetFromTable(args) {
   });
 }
 
-async function fromTable(args) {
-  const { conv, problems, proposal, source } = await convertAndHold(args);
+async function fromTable(session, args) {
+  const { conv, problems, proposal, source } = await convertAndHold(session, args);
   if (proposal) return [{ type: "text", text: JSON.stringify(proposal) }];
   const summary = {
     schema: 1,
@@ -456,14 +479,14 @@ export function confineTranscriptFile(name, servedDir) {
   reject();
 }
 
-function transcriptText(args) {
+function transcriptText(session, args) {
   if (typeof args.text === "string") {
     if (args.text.length > MAX_TRANSCRIPT_CHARS)
       throw new Error(`transcript text is too large: ${args.text.length} characters (limit ${MAX_TRANSCRIPT_CHARS})`);
     return args.text;
   }
   if (typeof args.file === "string") {
-    const { dir } = served.get(defaultFile);
+    const { dir } = currentEntry(session);
     const path = confineTranscriptFile(args.file, dir);
     const buf = readFileSync(path);
     if (buf.length > MAX_TRANSCRIPT_BYTES)
@@ -475,11 +498,11 @@ function transcriptText(args) {
 
 /** Convert the caller's transcript and hold the result as the
  *  session's default lineage, exactly like a converted table. */
-function fromTranscript(args) {
-  const conv = convertTranscript(transcriptText(args), { title: args.title });
-  const fallback = served.get(defaultFile);
-  served.set(SESSION_FILE, { data: conv.data, dir: fallback.dir });
-  defaultFile = SESSION_FILE;
+function fromTranscript(session, args) {
+  const conv = convertTranscript(transcriptText(session, args), { title: args.title });
+  const fallback = currentEntry(session);
+  session.held.set(SESSION_FILE, { data: conv.data, dir: fallback.dir });
+  session.defaultName = SESSION_FILE;
   const problems = validate(conv.data);
   const summary = {
     schema: 1,
@@ -509,11 +532,12 @@ function enqueue(fn) {
   return run;
 }
 
-/** One JSON-RPC dispatcher bound to a transport's send function. The
- *  stdio transport writes newline-delimited JSON to stdout; the HTTP
- *  transport collects the response(s) to a single POST. Tools, session
- *  state and error shapes are identical on either wire. */
-function makeHandler(send) {
+/** One JSON-RPC dispatcher bound to a transport's send function and
+ *  to one session's state. The stdio transport writes
+ *  newline-delimited JSON to stdout and owns the single stdio
+ *  session; each HTTP session gets its own dispatcher over its own
+ *  state. Tools and error shapes are identical on either wire. */
+function makeHandler(send, session) {
   const reply = (id, result) => send({ jsonrpc: "2.0", id, result });
   const fail = (id, code, message) => send({ jsonrpc: "2.0", id, error: { code, message } });
   return async function handleMessage(msg) {
@@ -535,7 +559,7 @@ function makeHandler(send) {
       reply(id, { tools });
     } else if (method === "tools/call") {
       try {
-        const out = await callTool(params?.name, params?.arguments);
+        const out = await callTool(session, params?.name, params?.arguments);
         reply(id, { content: Array.isArray(out) ? out : [{ type: "text", text: out }] });
       } catch (e) {
         reply(id, { content: [{ type: "text", text: `error: ${e.message}` }], isError: true });
@@ -546,46 +570,128 @@ function makeHandler(send) {
   };
 }
 
-const stdioHandle = makeHandler((msg) => process.stdout.write(JSON.stringify(msg) + "\n"));
-
-/** HTTP side of the dispatcher: run one message through the shared
- *  queue and return the response objects it produced (none for a
- *  notification). Requests are serialized, so one collector is safe. */
-let httpResponses = null;
-const httpHandle = makeHandler((msg) => { httpResponses?.push(msg); });
-function processHttpMessage(msg) {
-  return enqueue(async () => {
-    httpResponses = [];
-    await httpHandle(msg);
-    const out = httpResponses;
-    httpResponses = null;
-    return out;
-  });
-}
+/** The one implicit session of the stdio transport. */
+const stdioSession = newSessionState();
+const stdioHandle = makeHandler(
+  (msg) => process.stdout.write(JSON.stringify(msg) + "\n"), stdioSession);
 
 /** POST body cap for the HTTP transport. */
 export const MAX_HTTP_BYTES = 4194304;
 
-/** MCP Streamable HTTP, stateless: POST /mcp carries one JSON-RPC
- *  message (or a batch array); the answer is plain JSON, notifications
- *  get 202, and no server-to-client stream is offered (GET is 405).
- *  A bearer token, when configured, is required on every request. */
+/** An HTTP session idle longer than this is discarded, state and all. */
+export const SESSION_TTL_MS = 30 * 60 * 1000;
+
+/** MCP Streamable HTTP. initialize opens a session: the response
+ *  carries its id in the Mcp-Session-Id header, later requests must
+ *  present it (an unknown or expired id is a 404, a missing one a
+ *  400), and DELETE ends the session. A POST is answered as plain
+ *  JSON, or as an SSE stream of message events when the client's
+ *  Accept asks for text/event-stream without application/json; GET
+ *  with a session and Accept: text/event-stream opens the
+ *  server-to-client SSE stream (this server never initiates
+ *  messages, so the stream carries only keepalive comments).
+ *  A bearer token is required on every request — HTTP mode never
+ *  runs unauthenticated — and the Host header must name the bound
+ *  host, which is what keeps a web page from reaching this listener
+ *  through DNS rebinding. Each session holds its own converted
+ *  table; nothing leaks between sessions. */
 export function startHttp({ host, port, token }) {
+  if (typeof token !== "string" || token === "")
+    throw new Error("http mode requires a non-empty bearer token");
+  const wildcard = host === "0.0.0.0" || host === "::";
+  const allowedHosts = new Set(["localhost", "127.0.0.1", "[::1]", "::1"]);
+  if (!wildcard) allowedHosts.add(String(host).toLowerCase());
+  const hostOk = (req) => {
+    if (wildcard) return true;
+    const h = req.headers.host;
+    if (!h) return false;
+    const name = h.startsWith("[") ? h.slice(0, h.indexOf("]") + 1) : h.split(":")[0];
+    return allowedHosts.has(name.toLowerCase());
+  };
+  const sessions = new Map();
+  function endSession(id) {
+    const s = sessions.get(id);
+    if (!s) return;
+    sessions.delete(id);
+    for (const res of s.streams) { try { res.end(); } catch {} }
+    s.streams.clear();
+  }
+  const sweep = setInterval(() => {
+    const now = Date.now();
+    for (const [id, s] of sessions)
+      if (now - s.lastUsed > SESSION_TTL_MS) endSession(id);
+  }, 60000);
+  sweep.unref?.();
+  function liveSession(id) {
+    const s = sessions.get(id);
+    if (!s) return undefined;
+    if (Date.now() - s.lastUsed > SESSION_TTL_MS) { endSession(id); return undefined; }
+    return s;
+  }
+  function newHttpSession() {
+    const s = {
+      state: newSessionState(), lastUsed: Date.now(),
+      streams: new Set(), collector: null, handler: null,
+    };
+    s.handler = makeHandler((msg) => { s.collector?.push(msg); }, s.state);
+    return s;
+  }
+  /** Run one message through the shared queue under this session and
+   *  return the response objects it produced (none for a
+   *  notification). Requests are serialized, so one collector per
+   *  session is safe. */
+  function dispatch(s, msg) {
+    return enqueue(async () => {
+      s.collector = [];
+      await s.handler(msg);
+      const out = s.collector;
+      s.collector = null;
+      s.lastUsed = Date.now();
+      return out;
+    });
+  }
   const server = createServer((req, res) => {
     const json = (code, obj, headers = {}) => {
       res.writeHead(code, { "content-type": "application/json", ...headers });
       res.end(obj === undefined ? "" : JSON.stringify(obj));
     };
+    if (!hostOk(req)) return json(403, { error: "forbidden host" });
+    const got = Buffer.from(req.headers.authorization ?? "");
+    const want = Buffer.from(`Bearer ${token}`);
+    if (got.length !== want.length || !timingSafeEqual(got, want))
+      return json(401, { error: "unauthorized" }, { "www-authenticate": "Bearer" });
     let pathname;
     try { pathname = new URL(req.url, "http://localhost").pathname; } catch { pathname = ""; }
     if (pathname !== "/mcp") return json(404, { error: "not found" });
-    if (req.method !== "POST") return json(405, { error: "method not allowed" }, { allow: "POST" });
-    if (token) {
-      const got = Buffer.from(req.headers.authorization ?? "");
-      const want = Buffer.from(`Bearer ${token}`);
-      if (got.length !== want.length || !timingSafeEqual(got, want))
-        return json(401, { error: "unauthorized" }, { "www-authenticate": "Bearer" });
+    const sid = req.headers["mcp-session-id"];
+    if (req.method === "DELETE") {
+      if (sid && liveSession(sid)) { endSession(sid); return json(200); }
+      return json(404, { error: "session not found" });
     }
+    if (req.method === "GET") {
+      if (!sid) return json(405, { error: "method not allowed" }, { allow: "POST, DELETE" });
+      const s = liveSession(sid);
+      if (!s) return json(404, { error: "session not found" });
+      if (!(req.headers.accept ?? "").includes("text/event-stream"))
+        return json(406, { error: "the GET stream requires Accept: text/event-stream" });
+      res.writeHead(200, {
+        "content-type": "text/event-stream",
+        "cache-control": "no-cache",
+        connection: "keep-alive",
+      });
+      res.write(": keifu-mcp session stream\n\n");
+      s.streams.add(res);
+      s.lastUsed = Date.now();
+      const ping = setInterval(() => { try { res.write(": ping\n\n"); } catch {} }, 25000);
+      ping.unref?.();
+      req.on("close", () => { clearInterval(ping); s.streams.delete(res); });
+      return;
+    }
+    if (req.method !== "POST") return json(405, { error: "method not allowed" }, { allow: "POST, GET, DELETE" });
+    const accept = req.headers.accept ?? "";
+    if (accept && !accept.includes("application/json") &&
+        !accept.includes("text/event-stream") && !accept.includes("*/*"))
+      return json(406, { error: "not acceptable" });
     let size = 0, tooBig = false;
     const chunks = [];
     req.on("data", (c) => {
@@ -599,10 +705,30 @@ export function startHttp({ host, port, token }) {
       try { parsed = JSON.parse(Buffer.concat(chunks).toString("utf8")); }
       catch { return json(400, { jsonrpc: "2.0", id: null, error: { code: -32700, message: "parse error" } }); }
       const batch = Array.isArray(parsed);
+      const messages = batch ? parsed : [parsed];
+      let s, newSid;
+      if (messages.some((m) => m?.method === "initialize" && m.id !== undefined)) {
+        newSid = randomUUID();
+        s = newHttpSession();
+        sessions.set(newSid, s);
+      } else {
+        if (!sid)
+          return json(400, { jsonrpc: "2.0", id: null, error: { code: -32000, message: "missing Mcp-Session-Id header (initialize first)" } });
+        s = liveSession(sid);
+        if (!s)
+          return json(404, { jsonrpc: "2.0", id: null, error: { code: -32001, message: "session not found" } });
+      }
+      const headers = newSid ? { "mcp-session-id": newSid } : {};
       const responses = [];
-      for (const m of batch ? parsed : [parsed]) responses.push(...await processHttpMessage(m));
-      if (!responses.length) return json(202);
-      return json(200, batch ? responses : responses[0]);
+      for (const m of messages) responses.push(...await dispatch(s, m));
+      if (!responses.length) return json(202, undefined, headers);
+      if (accept.includes("text/event-stream") && !accept.includes("application/json")) {
+        res.writeHead(200, { "content-type": "text/event-stream", "cache-control": "no-cache", ...headers });
+        for (const r of responses) res.write(`event: message\ndata: ${JSON.stringify(r)}\n\n`);
+        res.end();
+        return;
+      }
+      return json(200, batch ? responses : responses[0], headers);
     });
     req.on("error", () => { try { res.destroy(); } catch {} });
   });
@@ -610,20 +736,20 @@ export function startHttp({ host, port, token }) {
     const bound = server.address();
     console.error(
       `keifu-mcp: http listening on http://${host}:${bound.port}/mcp ` +
-      `(root: ${allowedRoot ?? "none — file reading disabled"}, token: ${token ? "required" : "not set"})`);
+      `(root: ${allowedRoot ?? "none — file reading disabled"}, token: required)`);
   });
   return server;
 }
 
-async function callTool(name, args = {}) {
-  if (name === "sheet_from_table") return sheetFromTable(args);
-  if (name === "from_table") return fromTable(args);
-  if (name === "from_transcript") return fromTranscript(args);
+async function callTool(session, name, args = {}) {
+  if (name === "sheet_from_table") return sheetFromTable(session, args);
+  if (name === "from_table") return fromTable(session, args);
+  if (name === "from_transcript") return fromTranscript(session, args);
   if (name === "render") {
-    const { data } = pickFile(args);
+    const { data } = pickFile(session, args);
     return chartContent(data, validate(data), { tool: "render" });
   }
-  const { data, dir: servedDir } = pickFile(args);
+  const { data, dir: servedDir } = pickFile(session, args);
   if (name === "to_mermaid") return toMermaid(data);
   if (name === "to_dot") return toDot(data);
   if (name === "diff") {
@@ -678,6 +804,7 @@ if (isMain) {
     root: null, token: process.env.KEIFU_MCP_TOKEN || null,
     allowNonlocalhost: false,
   };
+  let tokenGiven = false;
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i];
     if (a === "--http") opts.http = true;
@@ -685,7 +812,7 @@ if (isMain) {
     else if (a === "--port") opts.port = Number(argv[++i]);
     else if (a === "--host") opts.host = argv[++i];
     else if (a === "--root") opts.root = argv[++i];
-    else if (a === "--token") opts.token = argv[++i];
+    else if (a === "--token") { opts.token = argv[++i]; tokenGiven = true; }
     else if (a.startsWith("--")) { console.error(`keifu-mcp: unknown option: ${a}`); process.exit(2); }
     else files.push(a);
   }
@@ -698,17 +825,25 @@ if (isMain) {
       console.error(`keifu-mcp: invalid --port: ${opts.port}`);
       process.exit(2);
     }
+    if (tokenGiven && !opts.token) {
+      console.error("keifu-mcp: --token was given an empty value; omit --token to have a token generated for the run");
+      process.exit(2);
+    }
     const local = ["127.0.0.1", "::1", "localhost"].includes(opts.host);
     if (!local && !opts.allowNonlocalhost) {
       console.error(`keifu-mcp: refusing to bind ${opts.host} without --allow-nonlocalhost`);
       process.exit(2);
     }
-    if (!local && !opts.token) {
-      console.error("keifu-mcp: binding beyond localhost requires a bearer token (--token or KEIFU_MCP_TOKEN)");
-      process.exit(2);
+    // A token is mandatory in HTTP mode, localhost included: without
+    // one, a web page could reach the listener through DNS rebinding.
+    // Rather than refusing to start, generate one for the run and
+    // print it where the operator can read it (stderr).
+    if (!opts.token) {
+      opts.token = randomBytes(24).toString("hex");
+      console.error(`keifu-mcp: no bearer token configured; generated one for this run: ${opts.token}`);
+      console.error("keifu-mcp: send it as the \"Authorization: Bearer <token>\" header, or choose your own with --token / KEIFU_MCP_TOKEN");
     }
     if (!local) console.error(`keifu-mcp: warning: serving beyond localhost (${opts.host})`);
-    else if (!opts.token) console.error("keifu-mcp: warning: no bearer token set (localhost only)");
     if (opts.root) {
       try { allowedRoot = realpathSync(resolve(opts.root)); }
       catch { console.error(`keifu-mcp: --root is not a readable directory: ${opts.root}`); process.exit(2); }
@@ -727,7 +862,7 @@ if (isMain) {
       served.set(name, { data, dir });
     } catch (e) { console.error(`keifu-mcp: cannot read ${file}: ${e.message}`); process.exit(1); }
   }
-  defaultFile = basename(files[0]);
+  initialDefaultName = basename(files[0]);
 
   if (opts.http) {
     startHttp(opts);
