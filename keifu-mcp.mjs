@@ -656,9 +656,12 @@ export function startHttp({ host, port, token }) {
       res.end(obj === undefined ? "" : JSON.stringify(obj));
     };
     if (!hostOk(req)) return json(403, { error: "forbidden host" });
-    const got = Buffer.from(req.headers.authorization ?? "");
-    const want = Buffer.from(`Bearer ${token}`);
-    if (got.length !== want.length || !timingSafeEqual(got, want))
+    // The auth scheme is case-insensitive (RFC 9110); the token is
+    // not. Compare the credential alone, in constant time.
+    const credential = /^bearer (.+)$/i.exec(req.headers.authorization ?? "")?.[1];
+    const got = Buffer.from(credential ?? "");
+    const want = Buffer.from(token);
+    if (credential === undefined || got.length !== want.length || !timingSafeEqual(got, want))
       return json(401, { error: "unauthorized" }, { "www-authenticate": "Bearer" });
     let pathname;
     try { pathname = new URL(req.url, "http://localhost").pathname; } catch { pathname = ""; }
@@ -706,6 +709,17 @@ export function startHttp({ host, port, token }) {
       catch { return json(400, { jsonrpc: "2.0", id: null, error: { code: -32700, message: "parse error" } }); }
       const batch = Array.isArray(parsed);
       const messages = batch ? parsed : [parsed];
+      // Every message must be a JSON-RPC request/notification object
+      // (an object with a string method). Anything else — a scalar, a
+      // null, an empty batch, an object with no method — is an
+      // Invalid Request, refused whole with -32600 instead of being
+      // silently accepted as a 202 with no answer. (MCP itself no
+      // longer batches; the batch path here is JSON-RPC's, and a
+      // malformed payload has no session to answer under anyway.)
+      const isMessage = (m) => m !== null && typeof m === "object" &&
+        !Array.isArray(m) && typeof m.method === "string";
+      if (!messages.length || !messages.every(isMessage))
+        return json(400, { jsonrpc: "2.0", id: null, error: { code: -32600, message: "invalid request" } });
       let s, newSid;
       if (messages.some((m) => m?.method === "initialize" && m.id !== undefined)) {
         newSid = randomUUID();

@@ -326,3 +326,61 @@ test("http: unknown paths are 404", async (t) => {
     { headers: { authorization: `Bearer ${token}` } });
   assert.equal(res.status, 404);
 });
+
+/* ---- loop-3 debug cycle: malformed payloads, scheme case, symlinks - */
+
+test("http: a malformed JSON-RPC payload is an Invalid Request, not a silent 202", async (t) => {
+  const { root, dataFile } = rootLayout();
+  const { base, proc, token } = await startServer([dataFile, "--http", "--port", "0", "--root", root]);
+  t.after(() => proc.kill());
+  const c = new Client(base, token);
+  await c.init();
+  for (const raw of ["42", "null", '"x"', "[]", "[null]", "[42]"]) {
+    const r = await c.request(raw);
+    assert.equal(r.status, 400, `body ${raw}`);
+    assert.equal(r.json.error.code, -32600, `body ${raw}`);
+  }
+  const noMethod = await c.request({ jsonrpc: "2.0", id: 7 });
+  assert.equal(noMethod.status, 400);
+  assert.equal(noMethod.json.error.code, -32600, "an object with no method is invalid, not 'method not found: undefined'");
+  // A well-formed call still works afterwards.
+  assert.equal((await c.request({ jsonrpc: "2.0", id: 8, method: "tools/list" })).status, 200);
+});
+
+test("http: the Bearer scheme is case-insensitive; the token is not", async (t) => {
+  const { root, dataFile } = rootLayout();
+  const { base, proc } = await startServer(
+    [dataFile, "--http", "--port", "0", "--root", root, "--token", "sekret"]);
+  t.after(() => proc.kill());
+  const lower = new Client(base, null);
+  const init = await lower.request({
+    jsonrpc: "2.0", id: 1, method: "initialize",
+    params: { protocolVersion: "2025-06-18", capabilities: {}, clientInfo: { name: "probe", version: "0" } },
+  }, { headers: { authorization: "bearer sekret" } });
+  assert.equal(init.status, 200, "lowercase scheme is accepted (RFC 9110)");
+  const wrongCase = new Client(base, null);
+  const denied = await wrongCase.request(
+    { jsonrpc: "2.0", id: 1, method: "tools/list" },
+    { headers: { authorization: "Bearer SEKRET" } });
+  assert.equal(denied.status, 401, "the token itself stays case-sensitive");
+});
+
+test("http: a symlink created after startup cannot smuggle a file out of the root", async (t) => {
+  const { root, dataFile } = rootLayout();
+  const { base, proc, token } = await startServer([dataFile, "--http", "--port", "0", "--root", root]);
+  t.after(() => proc.kill());
+  const c = new Client(base, token);
+  await c.init();
+  const { symlinkSync } = await import("node:fs");
+  // The link appears only now, after the root was configured: the
+  // per-call realpath check is what has to catch it.
+  symlinkSync(join(root, "..", "keifu-http-outside.csv"), join(root, "smuggled.csv"));
+  const out = await c.call(1, "sheet_from_table", { file: "smuggled.csv" });
+  assert.equal(out.json.result.isError, true);
+  assert.match(out.json.result.content[0].text, /allowed root directory/);
+  // A link whose target stays inside the root is fine.
+  symlinkSync(join(root, "parts.csv"), join(root, "alias.csv"));
+  const inside = await c.call(2, "sheet_from_table", { file: "alias.csv" });
+  assert.equal(inside.json.result.isError, undefined);
+  assert.equal(summaryOf(inside.json).status, "ok");
+});
