@@ -15,15 +15,27 @@
  * into a chart in one call; converted data is held in memory only and
  * nothing is written to disk, so the read-only claim stands.
  * from_transcript (keifu-transcript.mjs) is the same entrance for
- * meeting transcripts (WebVTT / SRT).
+ * meeting transcripts (WebVTT / SRT). Table files may also be Excel
+ * (.xlsx) or SQLite (.sqlite/.db), read by keifu-workbook.mjs with no
+ * added dependency (a minimal zip/XML reader; the built-in
+ * node:sqlite, opened read-only).
+ * With --http the same tools are served over MCP Streamable HTTP
+ * (stateless, POST /mcp), bound to localhost by default. Remote mode
+ * is stricter about files: reads are confined to an explicitly
+ * configured allowed root (--root), and without one the file-reading
+ * tools refuse; a bearer token (--token or KEIFU_MCP_TOKEN) is
+ * required to bind beyond localhost.
  */
 import { createInterface } from "node:readline";
 import { readFileSync, realpathSync } from "node:fs";
+import { createServer } from "node:http";
+import { timingSafeEqual } from "node:crypto";
 import { basename, dirname, resolve, sep } from "node:path";
 import { pathToFileURL } from "node:url";
 import * as core from "@taisukey/keifu-tui/core";
 import { convertTable, MAX_TEXT_CHARS, MAX_FILE_BYTES } from "./keifu-table.mjs";
 import { convertTranscript, MAX_TRANSCRIPT_CHARS, MAX_TRANSCRIPT_BYTES } from "./keifu-transcript.mjs";
+import { readXlsx, readSqlite, rowsToCsv } from "./keifu-workbook.mjs";
 import { renderChart } from "./keifu-render.mjs";
 
 const { loadData, validate, formatProblems, runQuery, runDiff, QUERY_VERBS } = core;
@@ -98,18 +110,37 @@ function loadConfined(path) {
   }
 }
 
+/** File confinement state. Stdio mode (the default) never sets these:
+ *  reads stay inside the served data directory, with relative paths
+ *  also tried against the working directory. HTTP mode is stricter:
+ *  an explicitly configured allowed root (--root) replaces the served
+ *  directory as the one accepted tree, and without a root every file
+ *  read is refused — the local premise does not carry over to a
+ *  network listener unchanged. */
+let allowedRoot = null;
+let rootRequired = false;
+
+function confineBases(servedDir) {
+  if (rootRequired)
+    throw new Error("file reading is disabled in remote mode without an allowed root: restart with --root <dir> to allow reads inside that directory");
+  return allowedRoot ? [allowedRoot] : [servedDir, process.cwd()];
+}
+const insideDir = (real, dir) => real === dir || real.startsWith(dir + sep);
+const areaName = () => (allowedRoot ? "allowed root directory" : "served data directory");
+
 /** Resolve a diff target inside the served directory, or reject with one
  *  fixed message. Relative paths are tried against the served directory
  *  first, then the working directory; the realpath must stay inside. */
 export function confineToDir(otherFile, servedDir) {
   const reject = () => {
-    throw new Error("diff other_file must be a keifu JSON file inside the served data directory");
+    throw new Error(`diff other_file must be a keifu JSON file inside the ${areaName()}`);
   };
   if (typeof otherFile !== "string" || !otherFile) reject();
-  for (const base of [servedDir, process.cwd()]) {
+  const acceptDir = allowedRoot ?? servedDir;
+  for (const base of confineBases(servedDir)) {
     let real;
     try { real = realpathSync(resolve(base, otherFile)); } catch { continue; }
-    if (real === servedDir || real.startsWith(servedDir + sep)) return real;
+    if (insideDir(real, acceptDir)) return real;
   }
   reject();
 }
@@ -218,7 +249,12 @@ tools.push({
 export const SESSION_FILE = "(session table)";
 const TABLE_PROPS = {
   text: { type: "string", description: "The CSV/TSV table itself, pasted. First row is the header." },
-  file: { type: "string", description: "Or: a .csv/.tsv file inside the served data directory." },
+  file: { type: "string", description: "Or: a .csv/.tsv, .xlsx or .sqlite/.db file inside the served data directory (in remote mode: inside the allowed root)." },
+  sheet: {
+    type: ["string", "integer"],
+    description: "For .xlsx/.sqlite files: which sheet or table to read, by name or 0-based index. " +
+      "Default is the first; the answer lists the available sheets/tables so another can be chosen.",
+  },
   mapping: {
     type: "object",
     description: "Optional column mapping, header name or 0-based index per role: parent, child, qty, name, parent_name, child_name. " +
@@ -231,12 +267,13 @@ tools.push(
     name: "sheet_from_table",
     description: "Turn a parent-child table (CSV/TSV: parent code, child code, qty, name) into a lineage chart in one call: " +
       "convert, validate, render. Returns a PNG image (the face hosts display), the SVG original, the issues list, the converted keifu JSON and a Mermaid fallback. " +
+      "The file form may also be an Excel workbook (.xlsx) or a SQLite database (.sqlite/.db); pick a sheet/table with \"sheet\". " +
       "The converted lineage is held in this session (file name \"(session table)\", made the default) for follow-up questions; nothing is written to disk.",
     inputSchema: { type: "object", properties: TABLE_PROPS },
   },
   {
     name: "from_table",
-    description: "Convert a parent-child table (CSV/TSV) to keifu JSON only: the JSON and its issues. " +
+    description: "Convert a parent-child table (CSV/TSV, or an .xlsx sheet / SQLite table via \"file\") to keifu JSON only: the JSON and its issues. " +
       "The result is held in this session (file name \"(session table)\", made the default), so render and the query verbs can follow up.",
     inputSchema: { type: "object", properties: TABLE_PROPS },
   },
@@ -264,36 +301,61 @@ tools.push(
 );
 
 /** Resolve a table file inside the served directory, same discipline
- *  as confineToDir but with its own fixed message and a .csv/.tsv
- *  extension requirement. */
+ *  as confineToDir but with its own fixed message and an extension
+ *  requirement (.csv/.tsv text, .xlsx workbook, .sqlite/.db database). */
 export function confineTableFile(name, servedDir) {
   const reject = () => {
-    throw new Error("table file must be a .csv or .tsv file inside the served data directory");
+    throw new Error(`table file must be a .csv, .tsv, .xlsx or .sqlite file inside the ${areaName()}`);
   };
-  if (typeof name !== "string" || !name || !/\.(csv|tsv)$/i.test(name)) reject();
-  for (const base of [servedDir, process.cwd()]) {
+  if (typeof name !== "string" || !name || !/\.(csv|tsv|xlsx|sqlite|db)$/i.test(name)) reject();
+  const acceptDir = allowedRoot ?? servedDir;
+  for (const base of confineBases(servedDir)) {
     let real;
     try { real = realpathSync(resolve(base, name)); } catch { continue; }
-    if (real.startsWith(servedDir + sep)) return real;
+    if (real.startsWith(acceptDir + sep)) return real;
   }
   reject();
 }
 
-function tableText(args) {
+/** The caller's table as delimited text plus its source description.
+ *  Pasted text stays CSV/TSV; a file may also be .xlsx (first sheet by
+ *  default) or .sqlite/.db (first table), read by keifu-workbook.mjs
+ *  and serialized back to CSV so one conversion path serves all four
+ *  formats. The source block (format, sheet/table list, which one was
+ *  read) travels into the answer, so a caller can pick another sheet
+ *  with the "sheet" argument instead of guessing. */
+async function tableSource(args) {
   if (typeof args.text === "string") {
     if (args.text.length > MAX_TEXT_CHARS)
       throw new Error(`table text is too large: ${args.text.length} characters (limit ${MAX_TEXT_CHARS})`);
-    return args.text;
+    return { text: args.text, source: { format: "text" } };
   }
   if (typeof args.file === "string") {
     const { dir } = served.get(defaultFile);
     const path = confineTableFile(args.file, dir);
+    const ext = path.split(".").pop().toLowerCase();
+    if (ext === "sqlite" || ext === "db") {
+      const book = await readSqlite(path, args.sheet);
+      return {
+        text: rowsToCsv(book.rows),
+        source: { format: "sqlite", tables: book.tables, table_used: book.name },
+        warnings: book.warnings,
+      };
+    }
     const buf = readFileSync(path);
     if (buf.length > MAX_FILE_BYTES)
       throw new Error(`table file is too large: ${buf.length} bytes (limit ${MAX_FILE_BYTES})`);
-    return buf.toString("utf8");
+    if (ext === "xlsx") {
+      const book = readXlsx(buf, args.sheet);
+      return {
+        text: rowsToCsv(book.rows),
+        source: { format: "xlsx", sheets: book.sheets, sheet_used: book.name },
+        warnings: [],
+      };
+    }
+    return { text: buf.toString("utf8"), source: { format: ext } };
   }
-  throw new Error('needs "text" (pasted CSV/TSV) or "file" (a .csv/.tsv in the served directory)');
+  throw new Error('needs "text" (pasted CSV/TSV) or "file" (a .csv/.tsv/.xlsx/.sqlite in the served directory)');
 }
 
 function issueText(p) {
@@ -305,14 +367,18 @@ function issueText(p) {
 }
 
 /** Convert the caller's table and hold the result as the session's
- *  default lineage. Returns { conv, problems } or { proposal }. */
-function convertAndHold(args) {
-  const conv = convertTable(tableText(args), args.mapping);
-  if (!conv.ok) return { proposal: conv.proposal };
+ *  default lineage. Returns { conv, problems, source } or { proposal }
+ *  (the proposal carries the source block too, so the caller learns
+ *  which sheets/tables exist while settling the mapping). */
+async function convertAndHold(args) {
+  const { text, source, warnings } = await tableSource(args);
+  const conv = convertTable(text, args.mapping);
+  if (!conv.ok) return { proposal: { ...conv.proposal, source } };
+  if (warnings?.length) conv.warnings = [...warnings, ...conv.warnings];
   const fallback = served.get(defaultFile);
   served.set(SESSION_FILE, { data: conv.data, dir: fallback.dir });
   defaultFile = SESSION_FILE;
-  return { conv, problems: validate(conv.data) };
+  return { conv, problems: validate(conv.data), source };
 }
 
 /** The chart bundle as MCP content blocks: PNG image (what hosts
@@ -342,18 +408,19 @@ async function chartContent(data, problems, extra = {}) {
 }
 
 async function sheetFromTable(args) {
-  const { conv, problems, proposal } = convertAndHold(args);
+  const { conv, problems, proposal, source } = await convertAndHold(args);
   if (proposal) return [{ type: "text", text: JSON.stringify(proposal) }];
   return chartContent(conv.data, problems, {
     tool: "sheet_from_table",
     mapping: conv.mappingUsed,
     warnings: conv.warnings,
+    source,
     held_as: SESSION_FILE,
   });
 }
 
-function fromTable(args) {
-  const { conv, problems, proposal } = convertAndHold(args);
+async function fromTable(args) {
+  const { conv, problems, proposal, source } = await convertAndHold(args);
   if (proposal) return [{ type: "text", text: JSON.stringify(proposal) }];
   const summary = {
     schema: 1,
@@ -364,6 +431,7 @@ function fromTable(args) {
     issues: problems.map((p) => ({ kind: p.kind, text: issueText(p) })),
     mapping: conv.mappingUsed,
     warnings: conv.warnings,
+    source,
     held_as: SESSION_FILE,
   };
   return [
@@ -376,13 +444,14 @@ function fromTable(args) {
  *  discipline as confineTableFile with .vtt/.srt extensions. */
 export function confineTranscriptFile(name, servedDir) {
   const reject = () => {
-    throw new Error("transcript file must be a .vtt or .srt file inside the served data directory");
+    throw new Error(`transcript file must be a .vtt or .srt file inside the ${areaName()}`);
   };
   if (typeof name !== "string" || !name || !/\.(vtt|srt)$/i.test(name)) reject();
-  for (const base of [servedDir, process.cwd()]) {
+  const acceptDir = allowedRoot ?? servedDir;
+  for (const base of confineBases(servedDir)) {
     let real;
     try { real = realpathSync(resolve(base, name)); } catch { continue; }
-    if (real.startsWith(servedDir + sep)) return real;
+    if (real.startsWith(acceptDir + sep)) return real;
   }
   reject();
 }
@@ -430,9 +499,121 @@ function fromTranscript(args) {
   ];
 }
 
-const send = (msg) => process.stdout.write(JSON.stringify(msg) + "\n");
-const reply = (id, result) => send({ jsonrpc: "2.0", id, result });
-const fail = (id, code, message) => send({ jsonrpc: "2.0", id, error: { code, message } });
+/** Requests are handled one at a time, in arrival order, on either
+ *  transport: session state (a converted table becoming the default)
+ *  makes order semantic. One shared queue serializes both wires. */
+let chain = Promise.resolve();
+function enqueue(fn) {
+  const run = chain.then(fn);
+  chain = run.catch(() => {});
+  return run;
+}
+
+/** One JSON-RPC dispatcher bound to a transport's send function. The
+ *  stdio transport writes newline-delimited JSON to stdout; the HTTP
+ *  transport collects the response(s) to a single POST. Tools, session
+ *  state and error shapes are identical on either wire. */
+function makeHandler(send) {
+  const reply = (id, result) => send({ jsonrpc: "2.0", id, result });
+  const fail = (id, code, message) => send({ jsonrpc: "2.0", id, error: { code, message } });
+  return async function handleMessage(msg) {
+    const { id, method, params } = msg ?? {};
+    if (method === "initialize") {
+      const asked = params?.protocolVersion;
+      reply(id, {
+        protocolVersion: SUPPORTED_PROTOCOLS.includes(asked)
+          ? asked
+          : SUPPORTED_PROTOCOLS[SUPPORTED_PROTOCOLS.length - 1],
+        capabilities: { tools: {} },
+        serverInfo: { name: "keifu-mcp", version: VERSION },
+      });
+    } else if (method === "notifications/initialized" || method === "notifications/cancelled") {
+      // no reply
+    } else if (method === "ping") {
+      reply(id, {});
+    } else if (method === "tools/list") {
+      reply(id, { tools });
+    } else if (method === "tools/call") {
+      try {
+        const out = await callTool(params?.name, params?.arguments);
+        reply(id, { content: Array.isArray(out) ? out : [{ type: "text", text: out }] });
+      } catch (e) {
+        reply(id, { content: [{ type: "text", text: `error: ${e.message}` }], isError: true });
+      }
+    } else if (id !== undefined) {
+      fail(id, -32601, `method not found: ${method}`);
+    }
+  };
+}
+
+const stdioHandle = makeHandler((msg) => process.stdout.write(JSON.stringify(msg) + "\n"));
+
+/** HTTP side of the dispatcher: run one message through the shared
+ *  queue and return the response objects it produced (none for a
+ *  notification). Requests are serialized, so one collector is safe. */
+let httpResponses = null;
+const httpHandle = makeHandler((msg) => { httpResponses?.push(msg); });
+function processHttpMessage(msg) {
+  return enqueue(async () => {
+    httpResponses = [];
+    await httpHandle(msg);
+    const out = httpResponses;
+    httpResponses = null;
+    return out;
+  });
+}
+
+/** POST body cap for the HTTP transport. */
+export const MAX_HTTP_BYTES = 4194304;
+
+/** MCP Streamable HTTP, stateless: POST /mcp carries one JSON-RPC
+ *  message (or a batch array); the answer is plain JSON, notifications
+ *  get 202, and no server-to-client stream is offered (GET is 405).
+ *  A bearer token, when configured, is required on every request. */
+export function startHttp({ host, port, token }) {
+  const server = createServer((req, res) => {
+    const json = (code, obj, headers = {}) => {
+      res.writeHead(code, { "content-type": "application/json", ...headers });
+      res.end(obj === undefined ? "" : JSON.stringify(obj));
+    };
+    let pathname;
+    try { pathname = new URL(req.url, "http://localhost").pathname; } catch { pathname = ""; }
+    if (pathname !== "/mcp") return json(404, { error: "not found" });
+    if (req.method !== "POST") return json(405, { error: "method not allowed" }, { allow: "POST" });
+    if (token) {
+      const got = Buffer.from(req.headers.authorization ?? "");
+      const want = Buffer.from(`Bearer ${token}`);
+      if (got.length !== want.length || !timingSafeEqual(got, want))
+        return json(401, { error: "unauthorized" }, { "www-authenticate": "Bearer" });
+    }
+    let size = 0, tooBig = false;
+    const chunks = [];
+    req.on("data", (c) => {
+      size += c.length;
+      if (size > MAX_HTTP_BYTES) tooBig = true;
+      else chunks.push(c);
+    });
+    req.on("end", async () => {
+      if (tooBig) return json(413, { error: "request too large" });
+      let parsed;
+      try { parsed = JSON.parse(Buffer.concat(chunks).toString("utf8")); }
+      catch { return json(400, { jsonrpc: "2.0", id: null, error: { code: -32700, message: "parse error" } }); }
+      const batch = Array.isArray(parsed);
+      const responses = [];
+      for (const m of batch ? parsed : [parsed]) responses.push(...await processHttpMessage(m));
+      if (!responses.length) return json(202);
+      return json(200, batch ? responses : responses[0]);
+    });
+    req.on("error", () => { try { res.destroy(); } catch {} });
+  });
+  server.listen(port, host, () => {
+    const bound = server.address();
+    console.error(
+      `keifu-mcp: http listening on http://${host}:${bound.port}/mcp ` +
+      `(root: ${allowedRoot ?? "none — file reading disabled"}, token: ${token ? "required" : "not set"})`);
+  });
+  return server;
+}
 
 async function callTool(name, args = {}) {
   if (name === "sheet_from_table") return sheetFromTable(args);
@@ -489,8 +670,52 @@ if (isMain) {
       `installed @taisukey/keifu-tui core reports ${JSON.stringify(core.SCHEMA_VERSION)}`);
     process.exit(1);
   }
-  const files = process.argv.slice(2);
-  if (!files.length) { console.error("usage: keifu-mcp <data.json> [more.json ...]"); process.exit(2); }
+  const argv = process.argv.slice(2);
+  const files = [];
+  const opts = {
+    http: false, host: "127.0.0.1",
+    port: Number(process.env.KEIFU_MCP_PORT || 8377),
+    root: null, token: process.env.KEIFU_MCP_TOKEN || null,
+    allowNonlocalhost: false,
+  };
+  for (let i = 0; i < argv.length; i++) {
+    const a = argv[i];
+    if (a === "--http") opts.http = true;
+    else if (a === "--allow-nonlocalhost") opts.allowNonlocalhost = true;
+    else if (a === "--port") opts.port = Number(argv[++i]);
+    else if (a === "--host") opts.host = argv[++i];
+    else if (a === "--root") opts.root = argv[++i];
+    else if (a === "--token") opts.token = argv[++i];
+    else if (a.startsWith("--")) { console.error(`keifu-mcp: unknown option: ${a}`); process.exit(2); }
+    else files.push(a);
+  }
+  if (!files.length) {
+    console.error("usage: keifu-mcp <data.json> [more.json ...] [--http [--port N] [--host H] [--root DIR] [--token T] [--allow-nonlocalhost]]");
+    process.exit(2);
+  }
+  if (opts.http) {
+    if (!Number.isInteger(opts.port) || opts.port < 0 || opts.port > 65535) {
+      console.error(`keifu-mcp: invalid --port: ${opts.port}`);
+      process.exit(2);
+    }
+    const local = ["127.0.0.1", "::1", "localhost"].includes(opts.host);
+    if (!local && !opts.allowNonlocalhost) {
+      console.error(`keifu-mcp: refusing to bind ${opts.host} without --allow-nonlocalhost`);
+      process.exit(2);
+    }
+    if (!local && !opts.token) {
+      console.error("keifu-mcp: binding beyond localhost requires a bearer token (--token or KEIFU_MCP_TOKEN)");
+      process.exit(2);
+    }
+    if (!local) console.error(`keifu-mcp: warning: serving beyond localhost (${opts.host})`);
+    else if (!opts.token) console.error("keifu-mcp: warning: no bearer token set (localhost only)");
+    if (opts.root) {
+      try { allowedRoot = realpathSync(resolve(opts.root)); }
+      catch { console.error(`keifu-mcp: --root is not a readable directory: ${opts.root}`); process.exit(2); }
+    } else {
+      rootRequired = true;
+    }
+  }
   for (const file of files) {
     const name = basename(file);
     if (served.has(name)) { console.error(`keifu-mcp: duplicate served file name: ${name}`); process.exit(2); }
@@ -504,44 +729,15 @@ if (isMain) {
   }
   defaultFile = basename(files[0]);
 
-  const rl = createInterface({ input: process.stdin });
-  // Requests are handled one at a time, in arrival order: the server
-  // was fully synchronous before the chart tools, and session state
-  // (a converted table becoming the default) makes order semantic.
-  let chain = Promise.resolve();
-  rl.on("line", (line) => {
-    if (!line.trim()) return;
-    let msg;
-    try { msg = JSON.parse(line); } catch { return; }
-    chain = chain.then(() => handleMessage(msg)).catch(() => {});
-  });
-
-  async function handleMessage(msg) {
-    const { id, method, params } = msg;
-    if (method === "initialize") {
-      const asked = params?.protocolVersion;
-      reply(id, {
-        protocolVersion: SUPPORTED_PROTOCOLS.includes(asked)
-          ? asked
-          : SUPPORTED_PROTOCOLS[SUPPORTED_PROTOCOLS.length - 1],
-        capabilities: { tools: {} },
-        serverInfo: { name: "keifu-mcp", version: VERSION },
-      });
-    } else if (method === "notifications/initialized" || method === "notifications/cancelled") {
-      // no reply
-    } else if (method === "ping") {
-      reply(id, {});
-    } else if (method === "tools/list") {
-      reply(id, { tools });
-    } else if (method === "tools/call") {
-      try {
-        const out = await callTool(params?.name, params?.arguments);
-        reply(id, { content: Array.isArray(out) ? out : [{ type: "text", text: out }] });
-      } catch (e) {
-        reply(id, { content: [{ type: "text", text: `error: ${e.message}` }], isError: true });
-      }
-    } else if (id !== undefined) {
-      fail(id, -32601, `method not found: ${method}`);
-    }
+  if (opts.http) {
+    startHttp(opts);
+  } else {
+    const rl = createInterface({ input: process.stdin });
+    rl.on("line", (line) => {
+      if (!line.trim()) return;
+      let msg;
+      try { msg = JSON.parse(line); } catch { return; }
+      enqueue(() => stdioHandle(msg));
+    });
   }
 }

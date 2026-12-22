@@ -56,8 +56,8 @@ their own config shape.
 | `diff` | `other_file` | Added, removed and changed nodes and edges |
 | `to_mermaid` | — | The lineage as a Mermaid flowchart (text) |
 | `to_dot` | — | The lineage as Graphviz DOT (text) |
-| `sheet_from_table` | `text` or `file`, `mapping` (optional) | A parent-child table (CSV/TSV) as a chart, in one call |
-| `from_table` | `text` or `file`, `mapping` (optional) | A parent-child table converted to keifu JSON, with its issues |
+| `sheet_from_table` | `text` or `file`, `mapping` (optional), `sheet` (optional) | A parent-child table (CSV/TSV, or an .xlsx/.sqlite file) as a chart, in one call |
+| `from_table` | `text` or `file`, `mapping` (optional), `sheet` (optional) | A parent-child table converted to keifu JSON, with its issues |
 | `render` | — | The loaded lineage as a chart (PNG, SVG, Mermaid) |
 | `from_transcript` | `text` or `file`, `title` (optional) | A meeting transcript (WebVTT/SRT, as exported by Zoom, Meet or Teams) converted to keifu JSON, with its issues |
 
@@ -89,6 +89,14 @@ one and ask:
   Pass `mapping` to settle it.
 - `from_table` converts only (JSON + issues); `render` redraws
   the loaded lineage as the same PNG / SVG / Mermaid bundle.
+- The `file` form also takes an Excel workbook (`.xlsx`) or a
+  SQLite database (`.sqlite` / `.db`): the first sheet (or table)
+  is read by default, the answer lists the rest, and `sheet`
+  picks another by name or index. No dependency is added — the
+  workbook is read by a small built-in zip/XML reader, and SQLite
+  goes through Node's built-in `node:sqlite` (Node 22.5 or newer,
+  opened read-only). On an older Node the SQLite form answers
+  with that requirement and suggests a CSV export instead.
 - A converted table is held in the session only, under the file
   name `(session table)`, and becomes the default, so the query
   tools above can follow up on it. Nothing is written to disk —
@@ -100,6 +108,33 @@ one and ask:
   `@resvg/resvg-js` rasterizes the SVG, because MCP hosts display
   raster images in the conversation but not SVG. It is isolated
   in `keifu-render.mjs`.
+
+## Remote mode (HTTP)
+
+The same server can answer over MCP Streamable HTTP instead of
+stdio, for hosts that cannot spawn a local process:
+
+```sh
+npx @taisukey/keifu-mcp path/to/your-lineage.json --http --root path/to/data-dir
+# POST http://127.0.0.1:8377/mcp   (port: --port or KEIFU_MCP_PORT)
+```
+
+- stdio stays the default; `--http` is always explicit. The
+  transport is stateless — one JSON-RPC message per POST, plain
+  JSON back, no server-to-client stream.
+- The bind defaults to `127.0.0.1`. Binding anything else needs
+  `--allow-nonlocalhost` **and** a bearer token (`--token` or
+  `KEIFU_MCP_TOKEN`); without both, the server refuses to start.
+  A token, once set, is required on every request, localhost
+  included.
+- File reading is confined to the allowed root given with
+  `--root`: table, transcript and `diff` files are read only
+  inside that directory. Start without `--root` and the
+  file-reading tools refuse outright — pasted `text` input keeps
+  working. The served data files themselves are still the ones
+  named on the command line.
+- Nothing changes about the tools: same answers, same read-only
+  guarantee, converted data held in memory only.
 
 ### A case from real work
 
@@ -135,7 +170,7 @@ One grammar, several readers. The readers now include agents.
 
 ```sh
 npm install
-npm test        # node --test (19 tests, real stdio round trips)
+npm test        # node --test (41 tests: stdio round trips, workbook fixtures, HTTP probes)
 ```
 
 The query engine dependency is `@taisukey/keifu-tui`, imported
@@ -143,8 +178,9 @@ through its `/core` subpath; chart rendering adds
 `@resvg/resvg-js` for the SVG-to-PNG step, isolated in
 `keifu-render.mjs`. Every answer carries `"schema": 1`, and a mismatch is
 reported to the agent as an error rather than passing silently. This
-server exposes that query engine. The MCP transport itself is hand-rolled
-newline-delimited JSON-RPC 2.0 — no SDK.
+server exposes that query engine. The MCP transports are hand-rolled
+too: newline-delimited JSON-RPC 2.0 over stdio, and stateless
+Streamable HTTP — no SDK.
 
 ## License
 

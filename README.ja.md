@@ -55,8 +55,8 @@ Claude Code や Cursor など、他の MCP クライアントでも同じコマ�
 | `diff` | `other_file` | 追加・削除・変更されたノードと辺 |
 | `to_mermaid` | — | 系譜を Mermaid フローチャートで（テキスト） |
 | `to_dot` | — | 系譜を Graphviz DOT で（テキスト） |
-| `sheet_from_table` | `text` または `file`、`mapping`（任意） | 親子表（CSV/TSV）を1往復で系譜図に |
-| `from_table` | `text` または `file`、`mapping`（任意） | 親子表を keifu JSON へ変換し、issues と一緒に |
+| `sheet_from_table` | `text` または `file`、`mapping`（任意）、`sheet`（任意） | 親子表（CSV/TSV、または .xlsx/.sqlite ファイル）を1往復で系譜図に |
+| `from_table` | `text` または `file`、`mapping`（任意）、`sheet`（任意） | 親子表を keifu JSON へ変換し、issues と一緒に |
 | `render` | — | 読み込み中の系譜を図で（PNG、SVG、Mermaid） |
 | `from_transcript` | `text` または `file`、`title`（任意） | 会議の文字起こし（WebVTT/SRT、Zoom・Meet・Teams の書き出し）を keifu JSON へ変換し、issues と一緒に |
 
@@ -84,6 +84,14 @@ Claude Code や Cursor など、他の MCP クライアントでも同じコマ�
   決着できます。
 - `from_table` は変換だけ（JSON と issues）、`render` は読み込み中の
   系譜を同じ PNG／SVG／Mermaid の束で描き直します。
+- `file` の形は Excel ブック（`.xlsx`）と SQLite データベース
+  （`.sqlite`／`.db`）も受けます。既定は最初のシート（または
+  テーブル）で、答えに残りの一覧が付き、`sheet` で名前や番号を
+  指定して別の物を選べます。依存は足していません——ブックは
+  小さな内蔵 zip／XML リーダで読み、SQLite は Node 内蔵の
+  `node:sqlite`（Node 22.5 以降、読み取り専用で開く）を通します。
+  古い Node では、SQLite の形はその要件を答え、代わりに
+  CSV への書き出しを勧めます。
 - 変換した表はセッションの中だけに保持され、ファイル名
   `(session table)` で既定になります。上の道具で続けて質問
   できます。ディスクには何も書きません——読み取り専用の看板は
@@ -95,6 +103,33 @@ Claude Code や Cursor など、他の MCP クライアントでも同じコマ�
   SVG をラスタ化します。MCP のホストは会話の中に raster 画像を
   表示しますが、SVG は表示しないためです。置き場所は
   `keifu-render.mjs` の中に隔離してあります。
+
+## リモートモード（HTTP）
+
+ローカルプロセスを起動できないホスト向けに、同じサーバが
+stdio の代わりに MCP Streamable HTTP でも答えられます。
+
+```sh
+npx @taisukey/keifu-mcp path/to/your-lineage.json --http --root path/to/data-dir
+# POST http://127.0.0.1:8377/mcp（ポートは --port または KEIFU_MCP_PORT）
+```
+
+- 既定は stdio のままです。`--http` は常に明示します。通信は
+  ステートレスで、POST 1回に JSON-RPC 1件、返答は素の JSON、
+  サーバからクライアントへのストリームはありません。
+- バインド先の既定は `127.0.0.1` です。それ以外へ向けるには
+  `--allow-nonlocalhost` とベアラートークン（`--token` または
+  `KEIFU_MCP_TOKEN`）の両方が要ります。揃わなければサーバは
+  起動を拒みます。トークンを設定したら、localhost からでも
+  全リクエストに必須です。
+- ファイル読み取りは `--root` で渡した許可ルートの中だけに
+  閉じます。表・文字起こし・`diff` のファイルは、その
+  ディレクトリの外を読めません。`--root` 無しで起動すると、
+  ファイルを読む道具はきっぱり断ります——貼り付けの `text`
+  入力はそのまま使えます。配信するデータファイル自体は、
+  コマンドラインで名指した物のままです。
+- 道具の中身は何も変わりません。答えも、読み取り専用の
+  保証も、変換データはメモリの中だけ、も同じです。
 
 ### 実務の事例
 
@@ -130,7 +165,7 @@ Claude Code や Cursor など、他の MCP クライアントでも同じコマ�
 
 ```sh
 npm install
-npm test        # node --test（テスト19件、stdio の実往復）
+npm test        # node --test（テスト41件：stdio の実往復、ブックの標本、HTTP プローブ）
 ```
 
 クエリエンジンの依存は `@taisukey/keifu-tui` で、`/core` サブパスから
@@ -138,7 +173,8 @@ npm test        # node --test（テスト19件、stdio の実往復）
 `@resvg/resvg-js` が加わり、`keifu-render.mjs` の中に隔離してあります。
 答えには全て `"schema": 1` が付き、不一致は黙って通さずエージェントへ
 エラーとして返します。そのクエリエンジンを公開する形です。
-MCP の通信自体は手書きの改行区切り JSON-RPC 2.0 で、SDK は使っていません。
+MCP の通信自体も手書きです。stdio は改行区切り JSON-RPC 2.0、
+HTTP はステートレスな Streamable HTTP で、SDK は使っていません。
 
 ## ライセンス
 
