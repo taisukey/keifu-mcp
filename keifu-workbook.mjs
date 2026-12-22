@@ -414,11 +414,12 @@ export async function loadSqlite() {
 export const SQLITE_UNAVAILABLE =
   "SQLite input needs Node.js 22.5 or newer (the built-in node:sqlite module); export the table as CSV and use that instead";
 
-/** Read one table of a SQLite file (opened read-only) at `path`. The
- *  file's size is checked against the same cap as every other table
- *  file before anything is opened, and rows are iterated under
- *  MAX_ROWS instead of being materialized whole. Returns
- *  { tables: [names], name, rows, warnings, truncated } for the
+/** Read one table or view of a SQLite file (opened read-only) at
+ *  `path`. The file's size is checked against the same cap as every
+ *  other table file before anything is opened, and rows are iterated
+ *  under MAX_ROWS instead of being materialized whole. Returns
+ *  { tables: [names], entries: [{name, kind}], name, rows, warnings,
+ *  truncated } for the
  *  requested table (name or 0-based index; default the first user
  *  table). */
 /** Collapse a node:sqlite failure into a fixed refusal: the generic
@@ -469,15 +470,19 @@ export async function readSqlite(path, table) {
     db = new sqlite.DatabaseSync(path, { readOnly: true });
   } catch (e) { throw sqliteRefusal(e); }
   try {
-    const tables = db.prepare(
-      "SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%' ORDER BY rowid",
-    ).all().map((r) => r.name);
-    if (!tables.length) throw fail("the database has no tables");
+    // Views are listed and readable alongside tables — a view is a
+    // read-only SELECT by construction, so the same path serves both;
+    // each entry carries its kind so the caller can tell them apart.
+    const entries = db.prepare(
+      "SELECT name, type FROM sqlite_master WHERE type IN ('table', 'view') AND name NOT LIKE 'sqlite_%' ORDER BY rowid",
+    ).all().map((r) => ({ name: r.name, kind: r.type }));
+    const tables = entries.map((e) => e.name);
+    if (!entries.length) throw fail("the database has no tables or views");
     let name;
     if (table === undefined) name = tables[0];
     else if (Number.isInteger(table)) name = tables[table];
     else if (tables.includes(table)) name = table;
-    if (!name) throw fail(`no such table: ${JSON.stringify(table)} (tables: ${tables.join(", ")})`);
+    if (!name) throw fail(`no such table: ${JSON.stringify(table)} (tables: ${entries.map((e) => `${e.name} (${e.kind})`).join(", ")})`);
     const stmt = db.prepare(`SELECT * FROM "${name.replace(/"/g, '""')}"`);
     // Read INTEGERs as BigInt so ids beyond 2^53 keep every digit
     // (the String() below then stays exact).
@@ -503,7 +508,7 @@ export async function readSqlite(path, table) {
     if (blobs) warnings.push(`${blobs} BLOB cell(s) were read as empty (no text form)`);
     const wal = walSidecarWarning(path);
     if (wal) warnings.push(wal);
-    return { tables, name, rows, warnings, truncated };
+    return { tables, entries, name, rows, warnings, truncated };
   } catch (e) {
     if (e?.expose) throw e;
     throw sqliteRefusal(e);

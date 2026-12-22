@@ -201,11 +201,64 @@ test("from_table: .sqlite file converts and a named table can be picked",
     assert.equal(summary.status, "ok");
     assert.equal(summary.nodes, 4);
     assert.equal(summary.source.format, "sqlite");
-    assert.deepEqual(summary.source.tables, ["parts", "loose"]);
+    assert.deepEqual(summary.source.tables, [
+      { name: "parts", kind: "table" },
+      { name: "loose", kind: "table" },
+    ]);
     assert.equal(summary.source.table_used, "parts");
     // The unmapped second table proposes instead of guessing.
     const [loose] = await converse([call(1, "from_table", { file: "parts.db", sheet: "loose" })], join(dir, "data.json"));
     assert.equal(JSON.parse(blocks(loose)[0].text).status, "needs_mapping");
+  });
+
+/** A database whose second entry is a view over the first table, with
+ *  the same columns, so reading the view must convert identically. */
+function makeViewSqlite(path) {
+  const db = new sqlite.DatabaseSync(path);
+  db.exec("CREATE TABLE parts (parent_code TEXT, child_code TEXT, qty INTEGER, child_name TEXT)");
+  const ins = db.prepare("INSERT INTO parts VALUES (?, ?, ?, ?)");
+  ins.run("ENG", "PST", 1, "ピストン");
+  ins.run("ENG", "CRK", 2, "クランク");
+  ins.run("PST", "CLIP", 2, "クリップ");
+  db.exec("CREATE VIEW part_list AS SELECT parent_code, child_code, qty, child_name FROM parts");
+  db.close();
+}
+
+test("readSqlite: views are listed with their kind and read like tables",
+  { skip: !sqlite && "node:sqlite unavailable on this runtime" }, async () => {
+    const dir = servedDir();
+    makeViewSqlite(join(dir, "views.db"));
+    const book = await readSqlite(join(dir, "views.db"));
+    assert.deepEqual(book.tables, ["parts", "part_list"]);
+    assert.deepEqual(book.entries, [
+      { name: "parts", kind: "table" },
+      { name: "part_list", kind: "view" },
+    ]);
+    const viaView = await readSqlite(join(dir, "views.db"), "part_list");
+    assert.equal(viaView.name, "part_list");
+    assert.deepEqual(viaView.rows, book.rows, "the view reads the same rows as its table");
+    assert.equal((await readSqlite(join(dir, "views.db"), 1)).name, "part_list",
+      "a view can also be picked by index");
+    const conv = convertTable(rowsToCsv(viaView.rows));
+    assert.equal(conv.ok, true);
+    assert.equal(conv.data.nodes.length, 4);
+  });
+
+test("from_table: a SQLite view converts, source marks it as a view",
+  { skip: !sqlite && "node:sqlite unavailable on this runtime" }, async () => {
+    const dir = servedDir();
+    makeViewSqlite(join(dir, "views.db"));
+    const [reply] = await converse([call(1, "from_table", { file: "views.db", sheet: "part_list" })], join(dir, "data.json"));
+    assert.equal(reply.result.isError, undefined);
+    const summary = summaryOf(reply);
+    assert.equal(summary.status, "ok");
+    assert.equal(summary.nodes, 4);
+    assert.equal(summary.source.format, "sqlite");
+    assert.deepEqual(summary.source.tables, [
+      { name: "parts", kind: "table" },
+      { name: "part_list", kind: "view" },
+    ]);
+    assert.equal(summary.source.table_used, "part_list");
   });
 
 test("sheet_from_table: .xlsx renders the same chart bundle as CSV", async () => {

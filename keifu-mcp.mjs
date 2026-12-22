@@ -271,8 +271,8 @@ const TABLE_PROPS = {
   file: { type: "string", description: "Or: a .csv/.tsv, .xlsx or .sqlite/.db file inside the served data directory (in remote mode: inside the allowed root)." },
   sheet: {
     type: ["string", "integer"],
-    description: "For .xlsx/.sqlite files: which sheet or table to read, by name or 0-based index. " +
-      "Default is the first; the answer lists the available sheets/tables so another can be chosen.",
+    description: "For .xlsx/.sqlite files: which sheet, table or view to read, by name or 0-based index. " +
+      "Default is the first; the answer lists the available sheets/tables (SQLite views are marked as views) so another can be chosen.",
   },
   mapping: {
     type: "object",
@@ -338,7 +338,7 @@ export function confineTableFile(name, servedDir) {
 
 /** The caller's table as delimited text plus its source description.
  *  Pasted text stays CSV/TSV; a file may also be .xlsx (first sheet by
- *  default) or .sqlite/.db (first table), read by keifu-workbook.mjs
+ *  default) or .sqlite/.db (first table or view), read by keifu-workbook.mjs
  *  and serialized back to CSV so one conversion path serves all four
  *  formats. The source block (format, sheet/table list, which one was
  *  read) travels into the answer, so a caller can pick another sheet
@@ -359,7 +359,7 @@ async function tableSource(session, args) {
       return {
         text: rowsToCsv(book.rows),
         source: {
-          format: "sqlite", tables: book.tables, table_used: book.name,
+          format: "sqlite", tables: book.entries, table_used: book.name,
           ...(book.truncated ? { truncated: true } : {}),
         },
         warnings: book.warnings,
