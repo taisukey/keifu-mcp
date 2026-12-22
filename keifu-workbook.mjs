@@ -153,10 +153,15 @@ function tagAttrs(tag) {
 }
 
 /** All <t> text inside an XML fragment, concatenated (shared strings
- *  and inline strings keep rich-text runs as several <t> elements). */
+ *  and inline strings keep rich-text runs as several <t> elements).
+ *  Phonetic runs (<rPh>, the furigana Japanese Excel attaches to a
+ *  string) are guides to the text, not part of it, and are dropped
+ *  first — otherwise a name would come back with its reading glued
+ *  on ("漢字カンジ" instead of "漢字"). */
 function textOf(fragment) {
+  const clean = String(fragment).replace(/<rPh(?:\s[^>]*)?>[\s\S]*?<\/rPh>/g, "");
   let s = "";
-  for (const m of fragment.matchAll(/<t(?:\s[^>]*)?>([\s\S]*?)<\/t>/g)) s += xmlUnescape(m[1]);
+  for (const m of clean.matchAll(/<t(?:\s[^>]*)?>([\s\S]*?)<\/t>/g)) s += xmlUnescape(m[1]);
   return s;
 }
 
@@ -215,15 +220,20 @@ function dateStyleIndexes(stylesXml) {
 }
 
 /** An Excel serial number -> an ISO date ("YYYY-MM-DD"), or an ISO
- *  datetime when the serial carries a time of day. Serial 1 is
- *  1900-01-01; the fictitious 1900-02-29 (serial 60) is skipped, so
- *  serial 60 reads as 1900-03-01. */
-function excelSerialToIso(serial) {
+ *  datetime when the serial carries a time of day. In the default
+ *  1900 system serial 1 is 1900-01-01 and the fictitious 1900-02-29
+ *  (serial 60) is skipped, so serial 60 reads as 1900-03-01. In the
+ *  1904 system (workbookPr date1904) serial 0 is 1904-01-01 and no
+ *  leap-year fiction exists; the two epochs differ by 1462 days, so
+ *  reading a 1904 workbook on the 1900 epoch would shift every date
+ *  by four years. */
+function excelSerialToIso(serial, date1904 = false) {
   const totalSec = Math.round(serial * 86400);
   const days = Math.floor(totalSec / 86400);
   const secOfDay = totalSec - days * 86400;
-  const adj = days > 60 ? days - 1 : days;
-  const d = new Date(Date.UTC(1899, 11, 31) + adj * 86400000);
+  const adj = date1904 ? days : days > 60 ? days - 1 : days;
+  const base = date1904 ? Date.UTC(1904, 0, 1) : Date.UTC(1899, 11, 31);
+  const d = new Date(base + adj * 86400000);
   const ymd = [
     String(d.getUTCFullYear()).padStart(4, "0"),
     String(d.getUTCMonth() + 1).padStart(2, "0"),
@@ -238,12 +248,22 @@ function excelSerialToIso(serial) {
 
 /** Parse one worksheet's XML into rows plus what the parse had to
  *  interpret: how many date cells were converted from serial numbers,
- *  and the merged ranges (whose top-left value is filled across the
- *  range, the only value the file itself stores). */
-function sheetRowsDetailed(xml, shared, dateStyles = new Set()) {
+ *  the merged ranges (whose top-left value is filled across the
+ *  range, the only value the file itself stores), and how many cells
+ *  had no readable value at all (a formula whose cached result the
+ *  file does not carry, an error cell) and were read as empty.
+ *  Rows are placed by their r number, not by document position:
+ *  writers omit fully empty rows, and the merged-range fill below
+ *  addresses rows by number, so a positional array would fill the
+ *  wrong row on any sheet with a gap. */
+function sheetRowsDetailed(xml, shared, dateStyles = new Set(), date1904 = false) {
   const rows = [];
-  let datesConverted = 0;
-  for (const rm of xml.matchAll(/<row(?:\s[^>]*)?>([\s\S]*?)<\/row>|<row(?:\s[^>]*)?\/>/g)) {
+  let datesConverted = 0, uncachedFormulas = 0, errorCells = 0;
+  for (const rm of xml.matchAll(/<row(?:\s[^>]*)?(?:>([\s\S]*?)<\/row>|\/>)/g)) {
+    const openTag = rm[0].slice(0, rm[0].indexOf(">") + 1);
+    const rAttr = Number(tagAttrs(openTag).r);
+    const rowIdx = Number.isInteger(rAttr) && rAttr >= 1 ? rAttr - 1 : rows.length;
+    while (rows.length < rowIdx) rows.push([]);
     const body = rm[1] ?? "";
     const cells = [];
     for (const cm of body.matchAll(/<c\s[^>]*?(?:\/>|>([\s\S]*?)<\/c>)/g)) {
@@ -261,21 +281,25 @@ function sheetRowsDetailed(xml, shared, dateStyles = new Set()) {
       } else if (attrs.t === "b") {
         const v = /<v>([\s\S]*?)<\/v>/.exec(inner);
         value = v && v[1] === "1" ? "TRUE" : "FALSE";
+      } else if (attrs.t === "e") {
+        errorCells++; // an error literal (#DIV/0! etc.) is not a value
       } else {
         const v = /<v>([\s\S]*?)<\/v>/.exec(inner);
         if (v) {
           value = xmlUnescape(v[1]);
           const styleIdx = attrs.s !== undefined ? Number(attrs.s) : -1;
           if (dateStyles.has(styleIdx) && /^-?\d+(\.\d+)?$/.test(value.trim())) {
-            value = excelSerialToIso(Number(value));
+            value = excelSerialToIso(Number(value), date1904);
             datesConverted++;
           }
+        } else if (/<f(?:\s[^>]*)?(?:\/>|>)/.test(inner)) {
+          uncachedFormulas++; // a formula with no cached result in the file
         }
       }
       while (cells.length < idx) cells.push("");
       cells[idx] = value;
     }
-    rows.push(cells);
+    rows[rowIdx] = cells;
   }
   // Merged ranges: the file stores only the top-left cell's value.
   // Fill it across the range so the table the caller sees is the
@@ -296,9 +320,13 @@ function sheetRowsDetailed(xml, shared, dateStyles = new Set()) {
         rows[r][c] = top;
       }
   }
+  // A merge range reaching past the data (or a stray far cell) pads
+  // the array with empty rows; drop trailing rows that carry nothing
+  // so the table ends at its last real row.
+  while (rows.length && rows[rows.length - 1].every((c) => c === "")) rows.pop();
   const width = Math.max(0, ...rows.map((r) => r.length));
   for (const r of rows) while (r.length < width) r.push("");
-  return { rows, datesConverted, merges };
+  return { rows, datesConverted, merges, uncachedFormulas, errorCells };
 }
 
 /** Parse one worksheet's XML into rows of cell values (strings; numeric
@@ -306,8 +334,8 @@ function sheetRowsDetailed(xml, shared, dateStyles = new Set()) {
  *  same digits a CSV would carry — except date-formatted cells, whose
  *  serial numbers become ISO dates when readXlsx supplies the
  *  workbook's styles). Sparse cells are padded with "". */
-export function sheetRows(xml, shared, dateStyles) {
-  return sheetRowsDetailed(xml, shared, dateStyles).rows;
+export function sheetRows(xml, shared, dateStyles, date1904) {
+  return sheetRowsDetailed(xml, shared, dateStyles, date1904).rows;
 }
 
 /** Read an .xlsx buffer. Returns { sheets: [names], name, rows,
@@ -353,12 +381,21 @@ function readXlsxInner(buf, sheet) {
   if (!sheetXml) throw new Error("sheet part missing");
   const shared = sharedStrings(files.get("xl/sharedStrings.xml")?.toString("utf8"));
   const dateStyles = dateStyleIndexes(files.get("xl/styles.xml")?.toString("utf8"));
-  const { rows, datesConverted, merges } = sheetRowsDetailed(sheetXml, shared, dateStyles);
+  const prTag = /<workbookPr\s[^>]*>/.exec(workbook)?.[0] ?? "";
+  const date1904 = /date1904\s*=\s*"(?:1|true)"/.test(prTag);
+  const { rows, datesConverted, merges, uncachedFormulas, errorCells } =
+    sheetRowsDetailed(sheetXml, shared, dateStyles, date1904);
   const warnings = [];
   if (datesConverted)
     warnings.push(`${datesConverted} date cell(s) were converted from Excel serial numbers to ISO dates`);
+  if (date1904)
+    warnings.push("the workbook uses the 1904 date system; serial dates were read on that epoch");
   if (merges.length)
     warnings.push(`merged cell range(s) ${merges.join(", ")}: the top-left value was filled across each range`);
+  if (uncachedFormulas)
+    warnings.push(`${uncachedFormulas} formula cell(s) had no cached value in the file and were read as empty`);
+  if (errorCells)
+    warnings.push(`${errorCells} error cell(s) were read as empty`);
   return { sheets: sheets.map((s) => s.name), name: picked.name, rows, warnings };
 }
 

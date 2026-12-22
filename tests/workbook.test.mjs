@@ -354,3 +354,90 @@ test("readSqlite: BLOB cells warn and big integers keep every digit",
     assert.equal(book.rows[1][1], "");
     assert.ok(book.warnings.some((w) => /BLOB/.test(w)), book.warnings.join("; "));
   });
+
+/* ---- loop-1 debug cycle: furigana, 1904 epoch, sparse rows -------- */
+
+const WB1904 = `<?xml version="1.0"?><workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><workbookPr date1904="1"/><sheets><sheet name="Dates" sheetId="1" r:id="rId1"/></sheets></workbook>`;
+
+test("readXlsx: phonetic (furigana) runs are not glued onto shared or inline strings", () => {
+  const furiganaSst = `<?xml version="1.0"?><sst xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">` +
+    `<si><t>parent</t></si><si><t>child</t></si>` +
+    `<si><r><t>漢字</t></r><rPh sb="0" eb="2"><t>カンジ</t></rPh></si></sst>`;
+  const furiganaSheet = sheetXml([
+    [{ t: "s", v: S(0) }, { t: "s", v: S(1) }],
+    [{ t: "s", v: S(2) }, { t: "s", v: S(2) }],
+  ]);
+  const book = readXlsx(zip([
+    ["xl/workbook.xml", datesWorkbook],
+    ["xl/_rels/workbook.xml.rels", datesRels],
+    ["xl/sharedStrings.xml", furiganaSst],
+    ["xl/worksheets/sheet1.xml", furiganaSheet],
+  ]));
+  assert.equal(book.rows[1][0], "漢字", "the reading is a guide, not part of the name");
+  const inline = readXlsx(zip([
+    ["xl/workbook.xml", datesWorkbook],
+    ["xl/_rels/workbook.xml.rels", datesRels],
+    ["xl/worksheets/sheet1.xml", `<?xml version="1.0"?><worksheet><sheetData>` +
+      `<row r="1"><c r="A1" t="inlineStr"><is><r><t>漢字</t></r><rPh sb="0" eb="2"><t>カンジ</t></rPh></is></c></row></sheetData></worksheet>`],
+  ]));
+  assert.equal(inline.rows[0][0], "漢字");
+});
+
+test("readXlsx: a 1904-system workbook's serials read on the 1904 epoch", () => {
+  const book = readXlsx(zip([
+    ["xl/workbook.xml", WB1904],
+    ["xl/_rels/workbook.xml.rels", datesRels],
+    ["xl/sharedStrings.xml", datesSst],
+    ["xl/styles.xml", datesStyles],
+    ["xl/worksheets/sheet1.xml", datesSheet],
+  ]));
+  assert.equal(book.rows[1][2], "2028-01-02", "1900-epoch reading would say 2024-01-01 (1462 days early)");
+  assert.ok(book.warnings.some((w) => /1904 date system/.test(w)), book.warnings.join("; "));
+});
+
+test("readXlsx: rows are placed by number, so a merge fills the row it names on a sparse sheet", () => {
+  const sparseSheet = `<?xml version="1.0"?><worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><sheetData>` +
+    `<row r="1"><c r="A1" t="s"><v>0</v></c><c r="B1" t="s"><v>1</v></c></row>` +
+    `<row r="3"><c r="A3" t="s"><v>4</v></c><c r="B3" t="s"><v>5</v></c></row>` +
+    `</sheetData><mergeCells count="1"><mergeCell ref="A3:B3"/></mergeCells></worksheet>`;
+  const book = readXlsx(zip([
+    ["xl/workbook.xml", datesWorkbook],
+    ["xl/_rels/workbook.xml.rels", datesRels],
+    ["xl/sharedStrings.xml", sst],
+    ["xl/worksheets/sheet1.xml", sparseSheet],
+  ]));
+  assert.equal(book.rows.length, 3, "the omitted row 2 stays a gap, no phantom rows are appended");
+  assert.equal(book.rows[2][0], "ENG");
+  assert.equal(book.rows[2][1], "ENG", "the merge filled B3 from A3, not a phantom row");
+});
+
+test("readXlsx: a merge reaching past the data does not pad the table with empty rows", () => {
+  const farMergeSheet = `<?xml version="1.0"?><worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><sheetData>` +
+    `<row r="1"><c r="A1" t="s"><v>0</v></c><c r="B1" t="s"><v>1</v></c></row>` +
+    `<row r="2"><c r="A2" t="s"><v>4</v></c><c r="B2" t="s"><v>5</v></c></row>` +
+    `</sheetData><mergeCells count="1"><mergeCell ref="A500:B500"/></mergeCells></worksheet>`;
+  const book = readXlsx(zip([
+    ["xl/workbook.xml", datesWorkbook],
+    ["xl/_rels/workbook.xml.rels", datesRels],
+    ["xl/sharedStrings.xml", sst],
+    ["xl/worksheets/sheet1.xml", farMergeSheet],
+  ]));
+  assert.equal(book.rows.length, 2);
+  assert.ok(book.warnings.some((w) => /A500:B500/.test(w)), "the range is still disclosed");
+});
+
+test("readXlsx: formula cells without a cached value and error cells read as empty, with warnings", () => {
+  const sheet = `<?xml version="1.0"?><worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><sheetData>` +
+    `<row r="1"><c r="A1" t="s"><v>0</v></c><c r="B1" t="s"><v>1</v></c><c r="C1" t="s"><v>2</v></c></row>` +
+    `<row r="2"><c r="A2" t="s"><v>4</v></c><c r="B2"><f>SUM(1,2)</f></c><c r="C2" t="e"><v>#DIV/0!</v></c></row>` +
+    `</sheetData></worksheet>`;
+  const book = readXlsx(zip([
+    ["xl/workbook.xml", datesWorkbook],
+    ["xl/_rels/workbook.xml.rels", datesRels],
+    ["xl/sharedStrings.xml", sst],
+    ["xl/worksheets/sheet1.xml", sheet],
+  ]));
+  assert.deepEqual(book.rows[1], ["ENG", "", ""], "neither a formula nor an error literal becomes a value");
+  assert.ok(book.warnings.some((w) => /1 formula cell\(s\) had no cached value/.test(w)), book.warnings.join("; "));
+  assert.ok(book.warnings.some((w) => /1 error cell\(s\)/.test(w)), book.warnings.join("; "));
+});
