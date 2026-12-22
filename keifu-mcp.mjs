@@ -581,6 +581,11 @@ export const MAX_HTTP_BYTES = 4194304;
 /** An HTTP session idle longer than this is discarded, state and all. */
 export const SESSION_TTL_MS = 30 * 60 * 1000;
 
+/** At most this many HTTP sessions may be alive at once. A further
+ *  initialize is refused with a fixed message instead of letting
+ *  session state grow without bound. */
+export const MAX_HTTP_SESSIONS = 32;
+
 /** MCP Streamable HTTP. initialize opens a session: the response
  *  carries its id in the Mcp-Session-Id header, later requests must
  *  present it (an unknown or expired id is a 404, a missing one a
@@ -594,7 +599,8 @@ export const SESSION_TTL_MS = 30 * 60 * 1000;
  *  runs unauthenticated — and the Host header must name the bound
  *  host, which is what keeps a web page from reaching this listener
  *  through DNS rebinding. Each session holds its own converted
- *  table; nothing leaks between sessions. */
+ *  table; nothing leaks between sessions. At most MAX_HTTP_SESSIONS
+ *  sessions may be open at once; a further initialize is refused. */
 export function startHttp({ host, port, token }) {
   if (typeof token !== "string" || token === "")
     throw new Error("http mode requires a non-empty bearer token");
@@ -721,7 +727,14 @@ export function startHttp({ host, port, token }) {
       if (!messages.length || !messages.every(isMessage))
         return json(400, { jsonrpc: "2.0", id: null, error: { code: -32600, message: "invalid request" } });
       let s, newSid;
-      if (messages.some((m) => m?.method === "initialize" && m.id !== undefined)) {
+      const initMsg = messages.find((m) => m?.method === "initialize" && m.id !== undefined);
+      if (initMsg) {
+        // Reap expired sessions first, so the cap counts only the living.
+        const now = Date.now();
+        for (const [id, old] of sessions)
+          if (now - old.lastUsed > SESSION_TTL_MS) endSession(id);
+        if (sessions.size >= MAX_HTTP_SESSIONS)
+          return json(429, { jsonrpc: "2.0", id: initMsg.id, error: { code: -32000, message: `too many sessions: at most ${MAX_HTTP_SESSIONS} sessions may be open at once` } });
         newSid = randomUUID();
         s = newHttpSession();
         sessions.set(newSid, s);

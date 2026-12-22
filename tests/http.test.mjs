@@ -365,6 +365,36 @@ test("http: the Bearer scheme is case-insensitive; the token is not", async (t) 
   assert.equal(denied.status, 401, "the token itself stays case-sensitive");
 });
 
+test("http: at most 32 sessions may be open; the 33rd initialize is refused", async (t) => {
+  const { root, dataFile } = rootLayout();
+  const { base, proc, token } = await startServer([dataFile, "--http", "--port", "0", "--root", root]);
+  t.after(() => proc.kill());
+  // Open the full allowance of sessions (MAX_HTTP_SESSIONS in
+  // keifu-mcp.mjs). Each initialize must succeed and carry an id.
+  const clients = [];
+  for (let i = 0; i < 32; i++) {
+    const c = new Client(base, token);
+    const r = await c.init(i + 1);
+    assert.equal(r.status, 200, `initialize ${i + 1} succeeds`);
+    assert.ok(c.sid, `initialize ${i + 1} carries a session id`);
+    clients.push(c);
+  }
+  const extra = new Client(base, token);
+  const refused = await extra.init(33);
+  assert.equal(refused.status, 429);
+  assert.equal(refused.json.error.code, -32000);
+  assert.match(refused.json.error.message, /too many sessions: at most 32/);
+  assert.equal(extra.sid, null, "no session id is issued past the cap");
+  // Ending one session frees a slot again.
+  const del = await fetch(base, {
+    method: "DELETE",
+    headers: { authorization: `Bearer ${token}`, "mcp-session-id": clients[0].sid },
+  });
+  assert.equal(del.status, 200);
+  const again = new Client(base, token);
+  assert.equal((await again.init(34)).status, 200, "a freed slot can be taken again");
+});
+
 test("http: a symlink created after startup cannot smuggle a file out of the root", async (t) => {
   const { root, dataFile } = rootLayout();
   const { base, proc, token } = await startServer([dataFile, "--http", "--port", "0", "--root", root]);
