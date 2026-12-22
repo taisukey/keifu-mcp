@@ -11,6 +11,8 @@
     "keifu-mcp.mjs",
     "keifu-table.mjs",
     "keifu-render.mjs",
+    "keifu-transcript.mjs",
+    "keifu-workbook.mjs",
     "examples/sample-parts.json",
     "README.md",
     "README.ja.md",

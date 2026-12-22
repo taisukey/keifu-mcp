@@ -1,0 +1,217 @@
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { spawn } from "node:child_process";
+import { deflateRawSync } from "node:zlib";
+import { mkdtempSync, mkdirSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { readXlsx, readSqlite, rowsToCsv } from "../keifu-workbook.mjs";
+import { convertTable } from "../keifu-table.mjs";
+
+const sqlite = await import("node:sqlite").catch(() => null);
+
+/* ---- a minimal zip writer, so the .xlsx fixture is a real workbook
+ * (zip of XML parts) built from known cell values, not a mock. ---- */
+const crcTable = [];
+for (let n = 0; n < 256; n++) {
+  let c = n;
+  for (let k = 0; k < 8; k++) c = c & 1 ? 0xedb88320 ^ (c >>> 1) : c >>> 1;
+  crcTable[n] = c >>> 0;
+}
+function crc32(buf) {
+  let c = 0xffffffff;
+  for (const b of buf) c = crcTable[(c ^ b) & 0xff] ^ (c >>> 8);
+  return (c ^ 0xffffffff) >>> 0;
+}
+function zip(entries) {
+  const chunks = [], central = [];
+  let off = 0;
+  for (const [name, text] of entries) {
+    const data = Buffer.from(text, "utf8");
+    const comp = deflateRawSync(data);
+    const nameBuf = Buffer.from(name, "utf8");
+    const local = Buffer.alloc(30);
+    local.writeUInt32LE(0x04034b50, 0); local.writeUInt16LE(20, 4); local.writeUInt16LE(8, 8);
+    local.writeUInt32LE(crc32(data), 14); local.writeUInt32LE(comp.length, 18);
+    local.writeUInt32LE(data.length, 22); local.writeUInt16LE(nameBuf.length, 26);
+    chunks.push(local, nameBuf, comp);
+    const cen = Buffer.alloc(46);
+    cen.writeUInt32LE(0x02014b50, 0); cen.writeUInt16LE(20, 4); cen.writeUInt16LE(20, 6);
+    cen.writeUInt16LE(0, 8); cen.writeUInt16LE(8, 10);
+    cen.writeUInt32LE(crc32(data), 16); cen.writeUInt32LE(comp.length, 20);
+    cen.writeUInt32LE(data.length, 24); cen.writeUInt16LE(nameBuf.length, 28);
+    cen.writeUInt32LE(off, 42);
+    central.push(cen, nameBuf);
+    off += 30 + nameBuf.length + comp.length;
+  }
+  const cenBuf = Buffer.concat(central);
+  const eocd = Buffer.alloc(22);
+  eocd.writeUInt32LE(0x06054b50, 0);
+  eocd.writeUInt16LE(entries.length, 8); eocd.writeUInt16LE(entries.length, 10);
+  eocd.writeUInt32LE(cenBuf.length, 12); eocd.writeUInt32LE(off, 16);
+  return Buffer.concat([...chunks, cenBuf, eocd]);
+}
+
+const SHARED = ["parent_code", "child_code", "qty", "child_name",
+  "ENG", "PST", "CRK", "CLIP", "ピストン", "クランク", "クリップ"];
+const sst = `<?xml version="1.0"?><sst xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">` +
+  SHARED.map((s) => `<si><t>${s}</t></si>`).join("") + "</sst>";
+const S = (i) => `<v>${i}</v>`;
+const sheetXml = (rows) => `<?xml version="1.0"?><worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><sheetData>` +
+  rows.map((cells, r) => `<row r="${r + 1}">` + cells.map((c, i) => {
+    const ref = String.fromCharCode(65 + i) + (r + 1);
+    return c === null ? "" : `<c r="${ref}"${c.t ? ` t="${c.t}"` : ""}>${c.v}</c>`;
+  }).join("") + "</row>").join("") + "</sheetData></worksheet>";
+const partsSheet = sheetXml([
+  [{ t: "s", v: S(0) }, { t: "s", v: S(1) }, { t: "s", v: S(2) }, { t: "s", v: S(3) }],
+  [{ t: "s", v: S(4) }, { t: "s", v: S(5) }, { v: "<v>1</v>" }, { t: "s", v: S(8) }],
+  [{ t: "s", v: S(4) }, { t: "s", v: S(6) }, { v: "<v>2</v>" }, { t: "s", v: S(9) }],
+  [{ t: "s", v: S(5) }, { t: "s", v: S(7) }, { v: "<v>2</v>" }, { t: "s", v: S(10) }],
+]);
+const ambiguousSheet = sheetXml([
+  [{ t: "inlineStr", v: "<is><t>a</t></is>" }, { t: "inlineStr", v: "<is><t>b</t></is>" }],
+  [{ t: "inlineStr", v: "<is><t>X</t></is>" }, { t: "inlineStr", v: "<is><t>Y</t></is>" }],
+]);
+const emptySheet = `<?xml version="1.0"?><worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><sheetData></sheetData></worksheet>`;
+const workbookXml = `<?xml version="1.0"?><workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><sheets>` +
+  `<sheet name="Parts" sheetId="1" r:id="rId1"/><sheet name="Ambiguous" sheetId="2" r:id="rId2"/><sheet name="Empty" sheetId="3" r:id="rId3"/>` +
+  "</sheets></workbook>";
+const relsXml = `<?xml version="1.0"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">` +
+  [1, 2, 3].map((n) => `<Relationship Id="rId${n}" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet${n}.xml"/>`).join("") +
+  "</Relationships>";
+const XLSX = zip([
+  ["xl/workbook.xml", workbookXml],
+  ["xl/_rels/workbook.xml.rels", relsXml],
+  ["xl/sharedStrings.xml", sst],
+  ["xl/worksheets/sheet1.xml", partsSheet],
+  ["xl/worksheets/sheet2.xml", ambiguousSheet],
+  ["xl/worksheets/sheet3.xml", emptySheet],
+]);
+
+function makeSqlite(path) {
+  const db = new sqlite.DatabaseSync(path);
+  db.exec("CREATE TABLE parts (parent_code TEXT, child_code TEXT, qty INTEGER, child_name TEXT)");
+  const ins = db.prepare("INSERT INTO parts VALUES (?, ?, ?, ?)");
+  ins.run("ENG", "PST", 1, "ピストン");
+  ins.run("ENG", "CRK", 2, "クランク");
+  ins.run("PST", "CLIP", 2, "クリップ");
+  db.exec("CREATE TABLE loose (a TEXT, b TEXT)");
+  db.prepare("INSERT INTO loose VALUES (?, ?)").run("X", "Y");
+  db.close();
+}
+
+/** A served directory holding a data file plus the fixtures. */
+function servedDir() {
+  const dir = mkdtempSync(join(tmpdir(), "keifu-wb-"));
+  writeFileSync(join(dir, "data.json"),
+    JSON.stringify({ grammar: 1, nodes: [{ id: "a", label: "A" }], edges: [] }));
+  writeFileSync(join(dir, "parts.xlsx"), XLSX);
+  if (sqlite) makeSqlite(join(dir, "parts.db"));
+  return dir;
+}
+
+function converse(requests, file) {
+  return new Promise((resolve, reject) => {
+    const proc = spawn("node", ["keifu-mcp.mjs", file]);
+    let out = "";
+    proc.stdout.on("data", (d) => { out += d; });
+    proc.on("error", reject);
+    proc.on("close", () => resolve(out.trim().split("\n").filter(Boolean).map((l) => JSON.parse(l))));
+    for (const r of requests) proc.stdin.write(JSON.stringify(r) + "\n");
+    proc.stdin.end();
+  });
+}
+const call = (id, name, args) => ({
+  jsonrpc: "2.0", id, method: "tools/call", params: { name, arguments: args },
+});
+const blocks = (reply) => reply.result.content;
+const summaryOf = (reply) => JSON.parse(blocks(reply).find((b) => b.type === "text" && b.text.startsWith('{"schema"')).text);
+
+test("readXlsx: sheets listed, first sheet default, values and Japanese intact", () => {
+  const book = readXlsx(XLSX);
+  assert.deepEqual(book.sheets, ["Parts", "Ambiguous", "Empty"]);
+  assert.equal(book.name, "Parts");
+  assert.deepEqual(book.rows[0], ["parent_code", "child_code", "qty", "child_name"]);
+  assert.deepEqual(book.rows[1], ["ENG", "PST", "1", "ピストン"]);
+  assert.equal(readXlsx(XLSX, "Ambiguous").rows[1][0], "X");
+  assert.equal(readXlsx(XLSX, 1).name, "Ambiguous");
+  assert.throws(() => readXlsx(XLSX, "Nope"), /no such sheet/);
+  const conv = convertTable(rowsToCsv(book.rows));
+  assert.equal(conv.ok, true);
+  assert.equal(conv.data.nodes.length, 4);
+  assert.equal(conv.data.edges.find((e) => e.to === "CLIP").qty, 2);
+});
+
+test("readXlsx: a non-workbook buffer fails with one fixed message", () => {
+  assert.throws(() => readXlsx(Buffer.from("not a zip at all")), /cannot read that file as an Excel workbook/);
+});
+
+test("readSqlite: tables listed, first table default, types flattened to text",
+  { skip: !sqlite && "node:sqlite unavailable on this runtime" }, async () => {
+    const dir = servedDir();
+    const book = await readSqlite(join(dir, "parts.db"));
+    assert.deepEqual(book.tables, ["parts", "loose"]);
+    assert.equal(book.name, "parts");
+    assert.deepEqual(book.rows[1], ["ENG", "PST", "1", "ピストン"]);
+    assert.equal((await readSqlite(join(dir, "parts.db"), "loose")).rows[1][0], "X");
+    await assert.rejects(() => readSqlite(join(dir, "parts.db"), "Nope"), /no such table/);
+    const conv = convertTable(rowsToCsv(book.rows));
+    assert.equal(conv.ok, true);
+    assert.equal(conv.data.nodes.length, 4);
+  });
+
+test("from_table: .xlsx file converts, source block names sheets and the one used", async () => {
+  const dir = servedDir();
+  const [reply] = await converse([call(1, "from_table", { file: "parts.xlsx" })], join(dir, "data.json"));
+  assert.equal(reply.result.isError, undefined);
+  const summary = summaryOf(reply);
+  assert.equal(summary.status, "ok");
+  assert.equal(summary.nodes, 4);
+  assert.equal(summary.source.format, "xlsx");
+  assert.deepEqual(summary.source.sheets, ["Parts", "Ambiguous", "Empty"]);
+  assert.equal(summary.source.sheet_used, "Parts");
+});
+
+test("from_table: ambiguous .xlsx sheet -> mapping proposal, source attached, nothing converted", async () => {
+  const dir = servedDir();
+  const [reply, stats] = await converse([
+    call(1, "from_table", { file: "parts.xlsx", sheet: "Ambiguous" }),
+    call(2, "stats", {}),
+  ], join(dir, "data.json"));
+  const proposal = JSON.parse(blocks(reply)[0].text);
+  assert.equal(proposal.status, "needs_mapping");
+  assert.equal(proposal.source.format, "xlsx");
+  assert.equal(proposal.source.sheet_used, "Ambiguous");
+  assert.equal(JSON.parse(blocks(stats)[0].text).nodes, 1, "startup file untouched");
+});
+
+test("from_table: empty .xlsx sheet is an error, not a silent empty lineage", async () => {
+  const dir = servedDir();
+  const [reply] = await converse([call(1, "from_table", { file: "parts.xlsx", sheet: "Empty" })], join(dir, "data.json"));
+  assert.equal(reply.result.isError, true);
+  assert.match(blocks(reply)[0].text, /header row and at least one data row/);
+});
+
+test("from_table: .sqlite file converts and a named table can be picked",
+  { skip: !sqlite && "node:sqlite unavailable on this runtime" }, async () => {
+    const dir = servedDir();
+    const [reply] = await converse([call(1, "from_table", { file: "parts.db" })], join(dir, "data.json"));
+    assert.equal(reply.result.isError, undefined);
+    const summary = summaryOf(reply);
+    assert.equal(summary.status, "ok");
+    assert.equal(summary.nodes, 4);
+    assert.equal(summary.source.format, "sqlite");
+    assert.deepEqual(summary.source.tables, ["parts", "loose"]);
+    assert.equal(summary.source.table_used, "parts");
+    // The unmapped second table proposes instead of guessing.
+    const [loose] = await converse([call(1, "from_table", { file: "parts.db", sheet: "loose" })], join(dir, "data.json"));
+    assert.equal(JSON.parse(blocks(loose)[0].text).status, "needs_mapping");
+  });
+
+test("sheet_from_table: .xlsx renders the same chart bundle as CSV", async () => {
+  const dir = servedDir();
+  const [reply] = await converse([call(1, "sheet_from_table", { file: "parts.xlsx" })], join(dir, "data.json"));
+  assert.equal(reply.result.isError, undefined);
+  assert.ok(blocks(reply).find((b) => b.type === "image"), "PNG present");
+  assert.equal(summaryOf(reply).source.format, "xlsx");
+});
