@@ -178,6 +178,7 @@ npx @taisukey/keifu-mcp path/to/your-lineage.json --http --root path/to/data-dir
 - [keifu-3d](https://github.com/taisukey/keifu-3d) — 3Dレンダラ（眺める）
 - [keifu-tui](https://github.com/taisukey/keifu-tui) — ターミナルレンダラ（確かめる）
 - keifu-mcp — エージェントの口（問う）*（この repo）*
+- [keifu-balloon](https://github.com/taisukey/keifu-balloon) — 吹き出しの表現層（流す）
 - [keifu-quicklook](https://github.com/taisukey/keifu-quicklook) — Finder の Quick Look（ひと目で見る）
 - [ohgi](https://github.com/taisukey/ohgi) — 扇形の階層図
 - [holon](https://github.com/taisukey/holon) — 階層の入れ子ズーム
