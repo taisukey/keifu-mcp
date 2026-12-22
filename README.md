@@ -97,6 +97,15 @@ one and ask:
   goes through Node's built-in `node:sqlite` (Node 22.5 or newer,
   opened read-only). On an older Node the SQLite form answers
   with that requirement and suggests a CSV export instead.
+  What the reader had to interpret is always disclosed in the
+  answer's warnings: date-formatted cells are converted from
+  Excel serial numbers to ISO dates, a merged range is filled
+  with its top-left value, and a SQLite table longer than
+  10,000 rows is read up to the cap and reported as truncated.
+  Sizes are capped before memory is spent — a workbook whose
+  entries expand past the built-in limits (16 MiB per entry,
+  64 MiB in total) is refused, and a database file is held to
+  the same 1 MiB file cap as a CSV.
 - A converted table is held in the session only, under the file
   name `(session table)`, and becomes the default, so the query
   tools above can follow up on it. Nothing is written to disk —
@@ -120,13 +129,26 @@ npx @taisukey/keifu-mcp path/to/your-lineage.json --http --root path/to/data-dir
 ```
 
 - stdio stays the default; `--http` is always explicit. The
-  transport is stateless — one JSON-RPC message per POST, plain
-  JSON back, no server-to-client stream.
+  transport is MCP Streamable HTTP with sessions: `initialize`
+  answers with an `Mcp-Session-Id` header, later requests present
+  it (an unknown or expired id is a 404), `DELETE` ends the
+  session, and a session idle for 30 minutes is discarded. A POST
+  is answered as plain JSON, or as an SSE stream when the client
+  asks for `text/event-stream` only; `GET` with a session opens
+  the server-to-client SSE stream (this server never initiates
+  messages, so the stream carries keepalives only). Each session
+  holds its own converted table — one client's table never
+  becomes another's default.
+- A bearer token is **always** required, localhost included:
+  pass `--token` or `KEIFU_MCP_TOKEN`, or the server generates
+  one at startup and prints it to stderr. An explicitly empty
+  `--token ""` is refused at startup, never treated as "no
+  token". The request `Host` header must also name the bound
+  host, so a web page cannot reach the listener through DNS
+  rebinding.
 - The bind defaults to `127.0.0.1`. Binding anything else needs
-  `--allow-nonlocalhost` **and** a bearer token (`--token` or
-  `KEIFU_MCP_TOKEN`); without both, the server refuses to start.
-  A token, once set, is required on every request, localhost
-  included.
+  `--allow-nonlocalhost`; without it, the server refuses to
+  start.
 - File reading is confined to the allowed root given with
   `--root`: table, transcript and `diff` files are read only
   inside that directory. Start without `--root` and the
@@ -170,7 +192,7 @@ One grammar, several readers. The readers now include agents.
 
 ```sh
 npm install
-npm test        # node --test (41 tests: stdio round trips, workbook fixtures, HTTP probes)
+npm test        # node --test (56 tests: stdio round trips, workbook fixtures, HTTP probes)
 ```
 
 The query engine dependency is `@taisukey/keifu-tui`, imported
@@ -179,8 +201,8 @@ through its `/core` subpath; chart rendering adds
 `keifu-render.mjs`. Every answer carries `"schema": 1`, and a mismatch is
 reported to the agent as an error rather than passing silently. This
 server exposes that query engine. The MCP transports are hand-rolled
-too: newline-delimited JSON-RPC 2.0 over stdio, and stateless
-Streamable HTTP — no SDK.
+too: newline-delimited JSON-RPC 2.0 over stdio, and Streamable
+HTTP with sessions — no SDK.
 
 ## License
 
