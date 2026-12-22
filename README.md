@@ -92,7 +92,8 @@ one and ask:
   the loaded lineage as the same PNG / SVG / Mermaid bundle.
 - The `file` form also takes an Excel workbook (`.xlsx`) or a
   SQLite database (`.sqlite` / `.db`): the first sheet (or table)
-  is read by default, the answer lists the rest, and `sheet`
+  is read by default, the answer lists the rest — SQLite views
+  are listed too, each marked with its kind — and `sheet`
   picks another by name or index. No dependency is added — the
   workbook is read by a small built-in zip/XML reader, and SQLite
   goes through Node's built-in `node:sqlite` (Node 22.5 or newer,
@@ -139,7 +140,8 @@ npx @taisukey/keifu-mcp path/to/your-lineage.json --http --root path/to/data-dir
   the server-to-client SSE stream (this server never initiates
   messages, so the stream carries keepalives only). Each session
   holds its own converted table — one client's table never
-  becomes another's default.
+  becomes another's default. At most 32 sessions may be open at
+  once; a further `initialize` is refused.
 - A bearer token is **always** required, localhost included:
   pass `--token` or `KEIFU_MCP_TOKEN`, or the server generates
   one at startup and prints it to stderr. An explicitly empty
@@ -193,7 +195,7 @@ One grammar, several readers. The readers now include agents.
 
 ```sh
 npm install
-npm test        # node --test (68 tests: stdio round trips, workbook fixtures, HTTP probes)
+npm test        # node --test (71 tests: stdio round trips, workbook fixtures, HTTP probes)
 ```
 
 The query engine dependency is `@taisukey/keifu-tui`, imported

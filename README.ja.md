@@ -87,8 +87,9 @@ Claude Code や Cursor など、他の MCP クライアントでも同じコマ�
   系譜を同じ PNG／SVG／Mermaid の束で描き直します。
 - `file` の形は Excel ブック（`.xlsx`）と SQLite データベース
   （`.sqlite`／`.db`）も受けます。既定は最初のシート（または
-  テーブル）で、答えに残りの一覧が付き、`sheet` で名前や番号を
-  指定して別の物を選べます。依存は足していません——ブックは
+  テーブル）で、答えに残りの一覧が付き（SQLite のビューも
+  種別を付けて一覧に出ます）、`sheet` で名前や番号を指定して
+  別の物を選べます。依存は足していません——ブックは
   小さな内蔵 zip／XML リーダで読み、SQLite は Node 内蔵の
   `node:sqlite`（Node 22.5 以降、読み取り専用で開く）を通します。
   古い Node では、SQLite の形はその要件を答え、代わりに
@@ -133,7 +134,9 @@ npx @taisukey/keifu-mcp path/to/your-lineage.json --http --root path/to/data-dir
   SSE ストリームを開きます（このサーバから能動的に送る
   メッセージは無いので、流れるのはキープアライブだけです）。
   変換した表はセッションごとに保持され、あるクライアントの
-  表が別のクライアントの既定になることはありません。
+  表が別のクライアントの既定になることはありません。同時に
+  開けるセッションは最大32で、それを超える `initialize` は
+  断ります。
 - ベアラートークンは localhost からでも**常に必須**です。
   `--token` または `KEIFU_MCP_TOKEN` で渡すか、無ければ
   サーバが起動時に生成して標準エラーへ表示します。空の
@@ -187,7 +190,7 @@ npx @taisukey/keifu-mcp path/to/your-lineage.json --http --root path/to/data-dir
 
 ```sh
 npm install
-npm test        # node --test（テスト68件：stdio の実往復、ブックの標本、HTTP プローブ）
+npm test        # node --test（テスト71件：stdio の実往復、ブックの標本、HTTP プローブ）
 ```
 
 クエリエンジンの依存は `@taisukey/keifu-tui` で、`/core` サブパスから

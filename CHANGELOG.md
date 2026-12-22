@@ -1,5 +1,38 @@
 # Changelog
 
+## 0.6.0 (2026-12-22)
+
+- New tool `from_transcript`: a meeting transcript in WebVTT or
+  SRT form (as exported by Zoom, Meet or Teams) becomes a lineage —
+  the meeting as root, each utterance a node, the speaker its
+  group, and the silence before an utterance carried as data
+  (gaps of 2 seconds or more are labelled on the edge).
+  Utterances whose speaker cannot be told are kept, marked
+  [不明]; nothing is dropped to make the chart cleaner.
+- The table entrance now also reads Excel (.xlsx) and SQLite
+  (.sqlite/.db) files, alongside CSV/TSV. A sheet or table (or
+  view) is chosen with the `sheet` argument; the answer's source
+  block lists what exists — SQLite entries carry their kind,
+  table or view — and which one was read. Excel reading is a
+  small built-in reader (zip + XML via Node's zlib); SQLite uses
+  the built-in `node:sqlite` module (Node 22.5+), opened
+  read-only. No new dependencies.
+- Remote mode: `--http` serves the same tools over MCP
+  Streamable HTTP. A bearer token is always required (one is
+  generated and printed at startup when none is given), the
+  Host header must name the bound host, file reading is confined
+  to the `--root` directory, and each session holds its own
+  converted table. At most 32 sessions may be open at once.
+- Reader hardening: zip entries are size-checked before and
+  during inflation (16 MiB per entry, 64 MiB total); Excel date
+  cells are converted from serial numbers to ISO dates and
+  merged cells are filled from their top-left value, both
+  reported as warnings; formula cells without a cached value and
+  error cells read as empty, with warnings; SQLite input is
+  size-checked before opening and read under a 10,000-row cap,
+  a WAL database read without its -wal sidecar warns that rows
+  may be missing, and a locked database is refused as locked.
+
 ## 0.5.1 (2026-12-21)
 
 - Documentation only: the README recipe section gains a short case

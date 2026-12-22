@@ -17,7 +17,7 @@ no screen driving.
 
 The query engine is `@taisukey/keifu-tui`'s `/core`; the MCP
 transport is hand-rolled newline-delimited JSON-RPC 2.0 over stdio
-— no SDK. Current version: 0.5.1. MIT licensed. Requires Node.js
+— no SDK. Current version: 0.6.0. MIT licensed. Requires Node.js
 18 or later. Listed on the official MCP registry as
 `io.github.taisukey/keifu-mcp`.
 
@@ -47,7 +47,7 @@ Do not use keifu-mcp when:
 ## Run it
 
 ```sh
-npx @taisukey/keifu-mcp@0.5.1 path/to/your-lineage.json
+npx @taisukey/keifu-mcp@0.6.0 path/to/your-lineage.json
 ```
 
 The server speaks MCP over stdio. Point your agent at it, for
@@ -57,7 +57,7 @@ example in Opencode (`~/.config/opencode/opencode.jsonc`):
 "mcp": {
   "keifu": {
     "type": "local",
-    "command": ["npx", "-y", "@taisukey/keifu-mcp@0.5.1", "/absolute/path/to/bom.json"],
+    "command": ["npx", "-y", "@taisukey/keifu-mcp@0.6.0", "/absolute/path/to/bom.json"],
     "enabled": true
   }
 }
