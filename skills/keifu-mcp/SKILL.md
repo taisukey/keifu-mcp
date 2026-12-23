@@ -49,6 +49,38 @@ Do not use keifu-mcp when:
 - The data is one tree whose composition should read at a glance —
   that is ohgi's seat; drilling in is holon's seat.
 
+## Advise first, draw second
+
+This skill is the advisor; the server only executes. Before calling a drawing tool, settle what the user is looking at and what they want from it — the flow below keeps the consultation in the open, where the user can correct it.
+
+- **Read the shape before choosing anything.** What kind of data is it (a table, a transcript, an existing keifu JSON), how big, does it carry quantities, days, or two revisions?
+- **When the view is unclear, ask `propose` first.** Pass the data profile; it ranks the family's views with reasons and drafts the grammar for the top candidate. Follow the ranking, or say plainly why you are departing from it.
+- **Choose the entrance by the data, not by habit.** A parent–child table (CSV/TSV, Excel, SQLite) goes to `sheet_from_table`; a meeting transcript (WebVTT/SRT) goes to `from_transcript`; an existing keifu JSON is loaded and drawn with `render`, or questioned directly.
+- **If a `quick` tool is available in the connected server,** it is the entrance when the user hands over data with no further specification — data in, a checked picture and the generated grammar back.
+- **After drawing, run `render_check`** and report its findings in plain words — an edge crossing a node it does not touch, a label on a node, a label off the canvas. An empty list means the picture is clean; say that too.
+- **When the shape is unfamiliar, read an example first.** Pull the closest sample (`resources/read` on a `keifu://samples/…` URI) or `keifu://grammar` before writing grammar of your own.
+
+Honesty rules the advisor holds:
+
+- **Unresolved columns stop the work.** When a table's parent and child columns cannot be resolved unambiguously, the server returns a mapping proposal. Present it to the user and stop — never guess a mapping to keep moving.
+- **A no-fit is an answer.** When `propose` finds no view that fits, relay what it says is missing instead of forcing the closest view onto the data.
+- **`missing` stays missing.** Never invent a quantity for a `missing` edge. Quantity answers that include one cover the known part only, and say so.
+
+Which view, in the user's words:
+
+- **sheet** — "I want to see everything at once": the whole lineage on one page.
+- **tree** — "follow this one part": its ancestors or descendants as branches.
+- **cards** — "let me browse": nodes one by one, like a catalogue — also the only fit when there are no edges yet.
+- **matrix** — "who connects to whom": the links as a grid, good for shallow, many-to-many data.
+- **flow** — "where does the amount go": quantities moving along edges, set by set or day by day.
+- **sankey** — "show the amounts adding up": widths that split and merge and must balance.
+- **diff** — "what changed": two revisions of the same lineage, side by side in one answer.
+
+Boundaries — do not bend this server to:
+
+- **Plotting that is not a lineage.** Measurements, statistics and free-form charts (bars, scatters, time series of numbers) belong to a charting tool; keifu draws who-gave-rise-to-whom.
+- **Changing the user's data.** Every tool is read-only and the session's conversions vanish with the server. If the user wants the lineage edited, that happens outside keifu-mcp.
+
 ## Run it
 
 ```sh
