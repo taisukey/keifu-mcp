@@ -26,6 +26,10 @@
  * the grammar check cannot see; and the family's published sample
  * sheets are served as MCP resources (keifu-resources.mjs), so an
  * arriving agent has worked examples, not just the grammar.
+ * quick (keifu-quick.mjs) is the minimal front door over all of
+ * it: data in (a pasted table or a keifu JSON dataset), and out
+ * come the consultation, the chart, its measurement, and the
+ * generated keifu JSON itself as a receipt.
  * With --http the same tools are served over MCP Streamable HTTP,
  * bound to localhost by default. Remote mode is stricter in two
  * ways. Files: reads are confined to an explicitly configured
@@ -50,6 +54,7 @@ import { readXlsx, readSqlite, rowsToCsv } from "./keifu-workbook.mjs";
 import { renderChart } from "./keifu-render.mjs";
 import { propose } from "./keifu-propose.mjs";
 import { checkChart } from "./keifu-check.mjs";
+import { planViews } from "./keifu-quick.mjs";
 import { listResources, readResource } from "./keifu-resources.mjs";
 
 const { loadData, validate, formatProblems, runQuery, runDiff, QUERY_VERBS } = core;
@@ -359,6 +364,32 @@ tools.push(
   },
 );
 
+/** quick, the minimal front door: the whole pipeline behind one
+ *  small schema — data in, consultation, chart, measurement and
+ *  the grammar receipt out (keifu-quick.mjs decides the view). */
+tools.push({
+  name: "quick",
+  description: "The minimal front door: hand over data — a parent-child table as \"text\" (CSV/TSV) or a keifu JSON dataset as \"data\" — and get a chart in one call. " +
+    "The server profiles the data, lets propose rank the family's views for its shape, draws the chart, measures it (render_check), and returns the PNG, the SVG and Mermaid, " +
+    "the chosen view with its reasons, the measurement findings, and the generated keifu JSON itself as a receipt to keep or correct. " +
+    "\"view\" names the view to choose instead of the server's ranked pick. The picture drawn here is the sheet, the one view this server renders; " +
+    "when the chosen view is another, the answer names where it is drawn and the receipt is its input. " +
+    "A table whose columns cannot be resolved returns the mapping proposal and stops: quick takes no mapping — sheet_from_table is the entrance that takes one. " +
+    "The data is held in this session (file name \"(session table)\", made the default) for follow-up questions; nothing is written to disk.",
+  inputSchema: {
+    type: "object",
+    properties: {
+      text: { type: "string", description: "A parent-child table (CSV/TSV), pasted. First row is the header." },
+      data: { type: "object", description: "Or: a keifu JSON dataset, {\"grammar\": 1, \"nodes\": [...], \"edges\": [...]}." },
+      view: {
+        type: "string",
+        enum: ["diff", "flow", "sankey", "sheet", "matrix", "tree", "cards"],
+        description: "Optional: choose this view instead of the server's ranked pick.",
+      },
+    },
+  },
+});
+
 /** Resolve a table file inside the served directory, same discipline
  *  as confineToDir but with its own fixed message and an extension
  *  requirement (.csv/.tsv text, .xlsx workbook, .sqlite/.db database). */
@@ -501,6 +532,85 @@ async function fromTable(session, args) {
     { type: "text", text: JSON.stringify(summary) },
     { type: "text", text: "keifu JSON:\n" + JSON.stringify(conv.data) },
   ];
+}
+
+/** quick's JSON input, shape-guarded before validate() or the
+ *  renderer see it, the way the table layer guards its text. */
+function quickDataArg(value) {
+  if (value === null || typeof value !== "object" || Array.isArray(value) ||
+      !Array.isArray(value.nodes) || !Array.isArray(value.edges))
+    throw new Error('tool quick needs "data" to be a keifu JSON object with "nodes" and "edges" arrays');
+  return value;
+}
+
+/** quick: the minimal front door. Data in — a pasted table through
+ *  the same conversion as sheet_from_table (held by convertAndHold),
+ *  or a keifu JSON dataset as given — then the consultation
+ *  (keifu-quick.mjs), the chart, its measurement, and the produced
+ *  keifu JSON as a receipt, all in one answer. An ambiguous table
+ *  returns the mapping proposal and stops, exactly as at the
+ *  explicit entrance; a dataset with no nodes returns propose's
+ *  no-fit, naming what is missing, with no picture — and nothing
+ *  is held for it, so an empty answer never becomes the default. */
+async function quick(session, args) {
+  let data, problems, extra;
+  if (args.data !== undefined) {
+    data = quickDataArg(args.data);
+    problems = validate(data);
+    extra = { input: "json" };
+  } else if (typeof args.text === "string") {
+    const r = await convertAndHold(session, { text: args.text });
+    if (r.proposal) {
+      return [{
+        type: "text",
+        text: JSON.stringify({
+          ...r.proposal, tool: "quick",
+          note: "quick takes no mapping argument; call sheet_from_table with the mapping to settle it there, or fix the headers.",
+        }),
+      }];
+    }
+    data = r.conv.data;
+    problems = r.problems;
+    extra = {
+      input: "table", mapping: r.conv.mappingUsed,
+      warnings: r.conv.warnings, source: r.source,
+    };
+  } else {
+    throw new Error('tool quick needs "text" (a pasted CSV/TSV table) or "data" (a keifu JSON object)');
+  }
+  const plan = planViews(data, args.view);
+  if (plan.status === "no-fit") {
+    return [{
+      type: "text",
+      text: JSON.stringify({
+        schema: 1, tool: "quick", status: "no-fit", ...extra,
+        profile: plan.profile, missing: plan.missing, next_step: plan.next_step,
+      }),
+    }];
+  }
+  if (extra.input === "json") {
+    const fallback = currentEntry(session);
+    session.held.set(SESSION_FILE, { data, dir: fallback.dir });
+    session.defaultName = SESSION_FILE;
+  }
+  const findings = checkChart(data);
+  return chartContent(data, problems, {
+    tool: "quick",
+    ...extra,
+    held_as: SESSION_FILE,
+    profile: plan.profile,
+    chosen_view: plan.chosen,
+    candidates: plan.answer.candidates,
+    not_recommended: plan.answer.not_recommended,
+    drawn_view: "sheet",
+    ...(plan.chosen.view !== "sheet"
+      ? {
+          view_note: "the picture in this answer is the sheet — the one view this server draws. " +
+            `${plan.chosen.view} is drawn by ${plan.chosen.render_with}; the keifu JSON in this answer is its input.`,
+        }
+      : {}),
+    render_check: { status: findings.length ? "findings" : "ok", findings },
+  });
 }
 
 /** Resolve a transcript file inside the served directory, same
@@ -820,6 +930,7 @@ async function callTool(session, name, args = {}) {
   if (name === "sheet_from_table") return sheetFromTable(session, args);
   if (name === "from_table") return fromTable(session, args);
   if (name === "from_transcript") return fromTranscript(session, args);
+  if (name === "quick") return quick(session, args);
   // propose consults on a profile alone: no served file is read,
   // so it answers even before the caller has data in keifu form.
   if (name === "propose") return JSON.stringify(propose(args));
