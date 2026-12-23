@@ -56,7 +56,7 @@ This skill is the advisor; the server only executes. Before calling a drawing to
 - **Read the shape before choosing anything.** What kind of data is it (a table, a transcript, an existing keifu JSON), how big, does it carry quantities, days, or two revisions?
 - **When the view is unclear, ask `propose` first.** Pass the data profile; it ranks the family's views with reasons and drafts the grammar for the top candidate. Follow the ranking, or say plainly why you are departing from it.
 - **Choose the entrance by the data, not by habit.** A parent–child table (CSV/TSV, Excel, SQLite) goes to `sheet_from_table`; a meeting transcript (WebVTT/SRT) goes to `from_transcript`; an existing keifu JSON is loaded and drawn with `render`, or questioned directly.
-- **If a `quick` tool is available in the connected server,** it is the entrance when the user hands over data with no further specification — data in, a checked picture and the generated grammar back.
+- **Two paths from a proposal.** If the sheet answers the question, `sheet_from_table` is the whole trip: table or dataset in, picture and the keifu JSON receipt back. If `propose` ranks a quantity-weighted view first (flow, sankey), that picture is drawn in the keifu browser viewer — hand it the receipt, the generated keifu JSON, as its input. The server never claims a view it did not draw.
 - **After drawing, run `render_check`** and report its findings in plain words — an edge crossing a node it does not touch, a label on a node, a label off the canvas. An empty list means the picture is clean; say that too.
 - **When the shape is unfamiliar, read an example first.** Pull the closest sample (`resources/read` on a `keifu://samples/…` URI) or `keifu://grammar` before writing grammar of your own.
 
