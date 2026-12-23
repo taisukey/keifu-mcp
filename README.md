@@ -3,7 +3,13 @@
 <p align="center"><img src="assets/icon.png" alt="keifu-mcp icon" width="88"></p>
 
 <p align="center">
-  <a href="https://deepwiki.com/taisukey/keifu-mcp"><img src="https://devin.ai/assets/askdeepwiki.png" alt="Ask DeepWiki" height="20"></a>
+  <b>English</b> · <a href="README.ja.md">日本語</a>
+</p>
+
+<p align="center">
+  <a href="https://www.npmjs.com/package/@taisukey/keifu-mcp"><img src="https://img.shields.io/npm/v/@taisukey/keifu-mcp" alt="npm version"></a>
+  <a href="https://github.com/taisukey/keifu-mcp/actions/workflows/ci.yml"><img src="https://github.com/taisukey/keifu-mcp/actions/workflows/ci.yml/badge.svg" alt="CI"></a>
+  <a href="https://github.com/taisukey/keifu-mcp/blob/main/LICENSE"><img src="https://img.shields.io/github/license/taisukey/keifu-mcp" alt="License: MIT"></a> <a href="https://deepwiki.com/taisukey/keifu-mcp"><img src="https://devin.ai/assets/askdeepwiki.png" alt="Ask DeepWiki" height="20"></a>
 </p>
 
 An MCP server for [keifu](https://github.com/taisukey/keifu) lineage data.
