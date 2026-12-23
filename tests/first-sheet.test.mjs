@@ -157,3 +157,51 @@ test("sheet_from_table: table file input is confined to the served directory", a
   assert.equal(escape.result.isError, true);
   assert.match(blocks(escape)[0].text, /inside the served data directory/);
 });
+
+test("sheet_from_table: keifu JSON handed over as data -> chart bundle, the dataset returns as the receipt", async () => {
+  const dataset = {
+    grammar: 1,
+    nodes: [
+      { id: "ENG", label: "Engine", meta: { code: "ENG" } },
+      { id: "PST", label: "Piston", meta: { code: "PST" } },
+      { id: "CRK", label: "Crankshaft", meta: { code: "CRK" } },
+    ],
+    edges: [
+      { from: "ENG", to: "PST", qty: 1 },
+      { from: "ENG", to: "CRK", qty: 1 },
+    ],
+  };
+  const [sheet, stats] = await converse([
+    call(1, "sheet_from_table", { data: dataset }),
+    call(2, "stats", {}),
+  ]);
+  assert.equal(sheet.result.isError, undefined);
+  assert.ok(pngOf(sheet), "PNG image block present");
+  const summary = summaryOf(sheet);
+  assert.equal(summary.status, "ok");
+  assert.equal(summary.tool, "sheet_from_table");
+  assert.equal(summary.input, "json");
+  assert.equal(summary.nodes, 3);
+  assert.equal(summary.edges, 2);
+  assert.deepEqual(summary.issues, []);
+  assert.equal(summary.held_as, "(session table)");
+  // The receipt: the answer carries the dataset itself, unchanged.
+  const jsonBlock = blocks(sheet).find((b) => b.type === "text" && b.text.startsWith("keifu JSON:"));
+  assert.deepEqual(JSON.parse(jsonBlock.text.slice("keifu JSON:\n".length)), dataset);
+  // Follow-up questions run against the held dataset, not the startup file.
+  assert.equal(JSON.parse(blocks(stats)[0].text).nodes, 3);
+});
+
+test("sheet_from_table: data together with a table is refused, as is malformed or empty data", async () => {
+  const [both, malformed, empty] = await converse([
+    call(1, "sheet_from_table", { text: CLEAN_CSV, data: { grammar: 1, nodes: [{ id: "A", label: "A" }], edges: [] } }),
+    call(2, "sheet_from_table", { data: { nodes: "not-an-array" } }),
+    call(3, "sheet_from_table", { data: { grammar: 1, nodes: [], edges: [] } }),
+  ]);
+  assert.equal(both.result.isError, true);
+  assert.match(blocks(both)[0].text, /not both/);
+  assert.equal(malformed.result.isError, true);
+  assert.match(blocks(malformed)[0].text, /keifu JSON object with "nodes" and "edges" arrays/);
+  assert.equal(empty.result.isError, true);
+  assert.match(blocks(empty)[0].text, /has no nodes/);
+});

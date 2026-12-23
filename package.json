@@ -15,7 +15,6 @@
     "keifu-workbook.mjs",
     "keifu-propose.mjs",
     "keifu-check.mjs",
-    "keifu-quick.mjs",
     "keifu-resources.mjs",
     "examples/sample-parts.json",
     "examples/sample-coffee.json",

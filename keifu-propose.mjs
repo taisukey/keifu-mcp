@@ -27,8 +27,7 @@
  *  the surface that draws the view, so the caller learns where the
  *  recommendation is carried out — this server renders the sheet
  *  itself; the other views live in the keifu browser viewer, and
- *  diff is this server's own tool. RENDER_WITH is exported so
- *  keifu-quick.mjs can name where a caller-chosen view is drawn. */
+ *  diff is this server's own tool. */
 const VIEW_ORDER = ["diff", "flow", "sankey", "sheet", "matrix", "tree", "cards"];
 export const RENDER_WITH = {
   diff: "keifu-mcp: the diff tool (two files in one directory)",
