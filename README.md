@@ -17,12 +17,12 @@ Agents ask the lineage instead of driving a screen.
 
 ## What you can do
 
-- **A table becomes a picture in one step** — paste a parent–child table (CSV/TSV, or an Excel `.xlsx` / SQLite file) and say: *"Turn this table into a lineage chart."* You get back a PNG, the SVG, and the data as keifu JSON.
-- **A meeting transcript becomes a picture** — drop in a WebVTT/SRT file from Zoom, Meet or Teams and say: *"Chart this meeting, in order."* Each utterance becomes a node, and the silences stay on the edges between them.
+- **A table becomes a picture in one step** — paste a parent–child table (CSV/TSV, or an Excel `.xlsx` / SQLite file) and say: *"Turn this table into a lineage chart."* You get back a PNG, the SVG, and the data as keifu JSON. The same conversion runs in the browser as a [worked sample](https://taisukey.github.io/keifu/sample-convert.en.html).
+- **A meeting transcript becomes a picture** — drop in a WebVTT/SRT file from Zoom, Meet or Teams and say: *"Chart this meeting, in order."* Each utterance becomes a node, and the silences stay on the edges between them. The same transcripts also play back as speech balloons in the [keifu-balloon demo](https://taisukey.github.io/keifu-balloon/index.en.html).
 - **Ask the lineage, get answers with evidence** — *"Where is this part used?"*, *"How many do we need in total?"*, *"What changed between these two revisions?"* Answers name the depth and the edges they came through.
 - **Not sure which view fits? Ask first** — `propose` ranks the family's views (sheet, tree, cards, matrix, flow, sankey, diff) for your data's shape, with reasons, and adds a draft grammar for the top pick.
 - **Have the finished picture measured** — `render_check` reports what only the picture shows: an edge crossing a node it does not touch, a label landing on a node, a label running off the canvas. An empty list means the picture is clean.
-- **Start from a worked sample** — six sample datasets and the grammar itself are served as MCP resources (below), so your AI can copy a shape that already works.
+- **Start from a worked sample** — six sample datasets and the grammar itself are served as MCP resources (below), so your AI can copy a shape that already works. Some samples also live on public pages: [searching meeting transcripts](https://taisukey.github.io/chatmap/sample-meeting-search.en.html), [the Flow view](https://taisukey.github.io/keifu/sample-flow.en.html), [inside the fridge](https://taisukey.github.io/holon/sample-fridge.en.html).
 - **In real use** — a working bill of materials (57 nodes / 18 edges, as of 2026-12-15) is read through this server. The real data never leaves its owner's machine, and no part names appear in public.
 
 ## Install — your first picture in about five minutes
