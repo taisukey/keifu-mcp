@@ -1,0 +1,217 @@
+{
+ "edges": [
+  {
+   "from": "m1",
+   "to": "m1-a1"
+  },
+  {
+   "from": "m1",
+   "to": "m1-a2"
+  },
+  {
+   "from": "m1-a1",
+   "to": "d-form"
+  },
+  {
+   "from": "m1-a2",
+   "to": "d-price"
+  },
+  {
+   "from": "m2",
+   "to": "m2-a1"
+  },
+  {
+   "from": "m2-a1",
+   "to": "d-form2"
+  },
+  {
+   "from": "d-form",
+   "to": "d-form2"
+  },
+  {
+   "from": "m3",
+   "to": "m3-a1"
+  },
+  {
+   "from": "m3-a1",
+   "to": "d-price2"
+  },
+  {
+   "from": "d-price",
+   "to": "d-price2"
+  }
+ ],
+ "events": [
+  {
+   "day": 0,
+   "kind": "decision",
+   "meta": {
+    "quote": "まず1枚。広げるのは、使われてからでいい",
+    "speaker": "青木（架空）",
+    "time": "10:12"
+   },
+   "node": "d-form",
+   "text": "DEC-1 受け口は1枚から「まず1枚。広げるのは、使われてからでいい」— 青木（架空） 10:12"
+  },
+  {
+   "day": 0,
+   "kind": "decision",
+   "meta": {
+    "quote": "数字を先に置くと、画面が数字に引っ張られる",
+    "speaker": "白石（架空）",
+    "time": "10:31"
+   },
+   "node": "d-price",
+   "text": "DEC-2 価格は手触り後「数字を先に置くと、画面が数字に引っ張られる」— 白石（架空） 10:31"
+  },
+  {
+   "day": 14,
+   "kind": "decision",
+   "meta": {
+    "quote": "触ってみて、1枚で足りる感触だった",
+    "speaker": "青木（架空）",
+    "time": "11:02"
+   },
+   "node": "d-form2",
+   "text": "DEC-3 1枚画面を本採用「触ってみて、1枚で足りる感触だった」— 青木（架空） 11:02"
+  },
+  {
+   "day": 28,
+   "kind": "decision",
+   "meta": {
+    "quote": "DEC-2の約束通り、手触りの次は実績だ",
+    "speaker": "黒田（架空）",
+    "time": "09:47"
+   },
+   "node": "d-price2",
+   "text": "DEC-4 価格は据え置き「DEC-2の約束通り、手触りの次は実績だ」— 黒田（架空） 09:47"
+  }
+ ],
+ "grammar": 1,
+ "nodes": [
+  {
+   "day": 0,
+   "group": "meeting",
+   "id": "m1",
+   "kind": "meeting",
+   "label": "第1回 架空定例（2026-11-04）",
+   "meta": {
+    "code": "MTG-1",
+    "note": "参加: 青木・白石・黒田（全員架空）",
+    "role": "架空の会議。実データではない"
+   }
+  },
+  {
+   "day": 0,
+   "group": "topic",
+   "id": "m1-a1",
+   "kind": "topic",
+   "label": "議題: 受け口の形",
+   "meta": {
+    "role": "議題"
+   }
+  },
+  {
+   "day": 0,
+   "group": "topic",
+   "id": "m1-a2",
+   "kind": "topic",
+   "label": "議題: 価格の置き方",
+   "meta": {
+    "role": "議題"
+   }
+  },
+  {
+   "day": 0,
+   "group": "decision",
+   "id": "d-form",
+   "kind": "decision",
+   "label": "決定: 受け口は1枚の画面から始める",
+   "meta": {
+    "code": "DEC-1",
+    "note": "「まず1枚。広げるのは、使われてからでいい」— 青木 10:12",
+    "role": "決定"
+   }
+  },
+  {
+   "day": 0,
+   "group": "decision",
+   "id": "d-price",
+   "kind": "decision",
+   "label": "決定: 価格は試作の手触り後に決める",
+   "meta": {
+    "code": "DEC-2",
+    "note": "「数字を先に置くと、画面が数字に引っ張られる」— 白石 10:31",
+    "role": "決定"
+   }
+  },
+  {
+   "day": 14,
+   "group": "meeting",
+   "id": "m2",
+   "kind": "meeting",
+   "label": "第2回 架空定例（2026-11-18）",
+   "meta": {
+    "code": "MTG-2",
+    "note": "参加: 青木・白石（全員架空）",
+    "role": "架空の会議。実データではない"
+   }
+  },
+  {
+   "day": 14,
+   "group": "topic",
+   "id": "m2-a1",
+   "kind": "topic",
+   "label": "議題: 試作の手触り",
+   "meta": {
+    "role": "議題"
+   }
+  },
+  {
+   "day": 14,
+   "group": "decision",
+   "id": "d-form2",
+   "kind": "decision",
+   "label": "決定: 1枚画面を本採用、予約枠は後段",
+   "meta": {
+    "code": "DEC-3",
+    "note": "「触ってみて、1枚で足りる感触だった」— 青木 11:02",
+    "role": "決定"
+   }
+  },
+  {
+   "day": 28,
+   "group": "meeting",
+   "id": "m3",
+   "kind": "meeting",
+   "label": "第3回 架空定例（2026-12-02）",
+   "meta": {
+    "code": "MTG-3",
+    "note": "参加: 青木・黒田（全員架空）",
+    "role": "架空の会議。実データではない"
+   }
+  },
+  {
+   "day": 28,
+   "group": "topic",
+   "id": "m3-a1",
+   "kind": "topic",
+   "label": "議題: 価格の再登場",
+   "meta": {
+    "role": "議題"
+   }
+  },
+  {
+   "day": 28,
+   "group": "decision",
+   "id": "d-price2",
+   "kind": "decision",
+   "label": "決定: 価格は据え置き、実績1件で再判定",
+   "meta": {
+    "code": "DEC-4",
+    "note": "「DEC-2の約束通り、手触りの次は実績だ」— 黒田 09:47",
+    "role": "決定"
+   }
+  }
+ ]
+}

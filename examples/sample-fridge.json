@@ -1,0 +1,406 @@
+{
+ "grammar": 1,
+ "nodes": [
+  {
+   "id": "fridge",
+   "label": "わが家の冷蔵庫",
+   "meta": {
+    "img": "demo-img/fridge.jpg"
+   }
+  },
+  {
+   "id": "top",
+   "label": "上段"
+  },
+  {
+   "id": "mid",
+   "label": "中段"
+  },
+  {
+   "id": "veg",
+   "label": "野菜室"
+  },
+  {
+   "id": "door",
+   "label": "ドアポケット"
+  },
+  {
+   "id": "freezer",
+   "label": "冷凍室"
+  },
+  {
+   "id": "dairy",
+   "label": "乳製品"
+  },
+  {
+   "id": "egg",
+   "label": "卵"
+  },
+  {
+   "id": "fish",
+   "label": "魚",
+   "meta": {
+    "img": "demo-img/fish.jpg"
+   }
+  },
+  {
+   "id": "meat",
+   "label": "肉"
+  },
+  {
+   "id": "tofu",
+   "label": "豆腐・練り物"
+  },
+  {
+   "id": "leafy",
+   "label": "葉物"
+  },
+  {
+   "id": "root",
+   "label": "根菜"
+  },
+  {
+   "id": "fruit",
+   "label": "果物"
+  },
+  {
+   "id": "drink",
+   "label": "飲み物"
+  },
+  {
+   "id": "sauce",
+   "label": "調味料"
+  },
+  {
+   "id": "ice",
+   "label": "アイス"
+  },
+  {
+   "id": "frozenveg",
+   "label": "冷凍野菜"
+  },
+  {
+   "id": "milk",
+   "label": "牛乳",
+   "meta": {
+    "value": 900
+   }
+  },
+  {
+   "id": "yogurt",
+   "label": "ヨーグルト",
+   "meta": {
+    "value": 400
+   }
+  },
+  {
+   "id": "cheese",
+   "label": "チーズ",
+   "meta": {
+    "value": 200
+   }
+  },
+  {
+   "id": "egg10",
+   "label": "卵 10個",
+   "meta": {
+    "value": 550
+   }
+  },
+  {
+   "id": "fish1",
+   "label": "鮭 2切れ",
+   "meta": {
+    "value": 240
+   }
+  },
+  {
+   "id": "fish2",
+   "label": "あじ 3尾",
+   "meta": {
+    "value": 360
+   }
+  },
+  {
+   "id": "chicken",
+   "label": "鶏もも",
+   "meta": {
+    "value": 600
+   }
+  },
+  {
+   "id": "pork",
+   "label": "豚こま",
+   "meta": {
+    "value": 450
+   }
+  },
+  {
+   "id": "tofu1",
+   "label": "豆腐 2丁",
+   "meta": {
+    "value": 600
+   }
+  },
+  {
+   "id": "chikuwa",
+   "label": "ちくわ",
+   "meta": {
+    "value": 200
+   }
+  },
+  {
+   "id": "lettuce",
+   "label": "レタス",
+   "meta": {
+    "value": 300
+   }
+  },
+  {
+   "id": "spinach",
+   "label": "ほうれん草",
+   "meta": {
+    "value": 250
+   }
+  },
+  {
+   "id": "carrot",
+   "label": "にんじん",
+   "meta": {
+    "value": 400
+   }
+  },
+  {
+   "id": "onion",
+   "label": "玉ねぎ",
+   "meta": {
+    "value": 500
+   }
+  },
+  {
+   "id": "apple",
+   "label": "りんご 3個",
+   "meta": {
+    "value": 600
+   }
+  },
+  {
+   "id": "lemon",
+   "label": "レモン 2個",
+   "meta": {
+    "value": 200
+   }
+  },
+  {
+   "id": "tea",
+   "label": "麦茶",
+   "meta": {
+    "value": 1000
+   }
+  },
+  {
+   "id": "juice",
+   "label": "ジュース",
+   "meta": {
+    "value": 500
+   }
+  },
+  {
+   "id": "miso",
+   "label": "味噌",
+   "meta": {
+    "value": 700
+   }
+  },
+  {
+   "id": "mayo",
+   "label": "マヨネーズ",
+   "meta": {
+    "value": 300
+   }
+  },
+  {
+   "id": "ice1",
+   "label": "バニラアイス",
+   "meta": {
+    "value": 400
+   }
+  },
+  {
+   "id": "frozenveg1",
+   "label": "冷凍ブロッコリー",
+   "meta": {
+    "value": 500
+   }
+  },
+  {
+   "id": "frozenveg2",
+   "label": "冷凍ごはん",
+   "meta": {
+    "value": 600
+   }
+  }
+ ],
+ "edges": [
+  {
+   "from": "fridge",
+   "to": "top"
+  },
+  {
+   "from": "fridge",
+   "to": "mid"
+  },
+  {
+   "from": "fridge",
+   "to": "veg"
+  },
+  {
+   "from": "fridge",
+   "to": "door"
+  },
+  {
+   "from": "fridge",
+   "to": "freezer"
+  },
+  {
+   "from": "top",
+   "to": "dairy"
+  },
+  {
+   "from": "top",
+   "to": "egg"
+  },
+  {
+   "from": "mid",
+   "to": "fish"
+  },
+  {
+   "from": "mid",
+   "to": "meat"
+  },
+  {
+   "from": "mid",
+   "to": "tofu"
+  },
+  {
+   "from": "veg",
+   "to": "leafy"
+  },
+  {
+   "from": "veg",
+   "to": "root"
+  },
+  {
+   "from": "veg",
+   "to": "fruit"
+  },
+  {
+   "from": "door",
+   "to": "drink"
+  },
+  {
+   "from": "door",
+   "to": "sauce"
+  },
+  {
+   "from": "freezer",
+   "to": "ice"
+  },
+  {
+   "from": "freezer",
+   "to": "frozenveg"
+  },
+  {
+   "from": "dairy",
+   "to": "milk"
+  },
+  {
+   "from": "dairy",
+   "to": "yogurt"
+  },
+  {
+   "from": "dairy",
+   "to": "cheese"
+  },
+  {
+   "from": "egg",
+   "to": "egg10"
+  },
+  {
+   "from": "fish",
+   "to": "fish1"
+  },
+  {
+   "from": "fish",
+   "to": "fish2"
+  },
+  {
+   "from": "meat",
+   "to": "chicken"
+  },
+  {
+   "from": "meat",
+   "to": "pork"
+  },
+  {
+   "from": "tofu",
+   "to": "tofu1"
+  },
+  {
+   "from": "tofu",
+   "to": "chikuwa"
+  },
+  {
+   "from": "leafy",
+   "to": "lettuce"
+  },
+  {
+   "from": "leafy",
+   "to": "spinach"
+  },
+  {
+   "from": "root",
+   "to": "carrot"
+  },
+  {
+   "from": "root",
+   "to": "onion"
+  },
+  {
+   "from": "fruit",
+   "to": "apple"
+  },
+  {
+   "from": "fruit",
+   "to": "lemon"
+  },
+  {
+   "from": "drink",
+   "to": "tea"
+  },
+  {
+   "from": "drink",
+   "to": "juice"
+  },
+  {
+   "from": "sauce",
+   "to": "miso"
+  },
+  {
+   "from": "sauce",
+   "to": "mayo"
+  },
+  {
+   "from": "ice",
+   "to": "ice1"
+  },
+  {
+   "from": "frozenveg",
+   "to": "frozenveg1"
+  },
+  {
+   "from": "frozenveg",
+   "to": "frozenveg2"
+  }
+ ]
+}

@@ -1,0 +1,234 @@
+{
+ "grammar": 1,
+ "nodes": [
+  {
+   "id": "support",
+   "label": "サポート窓口",
+   "kind": "source"
+  },
+  {
+   "id": "portal",
+   "label": "社内ポータル",
+   "kind": "source"
+  },
+  {
+   "id": "api",
+   "label": "公開API",
+   "kind": "source"
+  },
+  {
+   "id": "cache",
+   "label": "キャッシュ",
+   "kind": "split",
+   "meta": {
+    "color": "#2e7d6b"
+   }
+  },
+  {
+   "id": "model",
+   "label": "モデル",
+   "kind": "split",
+   "meta": {
+    "color": "#e8a100"
+   }
+  },
+  {
+   "id": "ok",
+   "label": "回答済み",
+   "kind": "sink",
+   "meta": {
+    "color": "#2e7d6b"
+   }
+  },
+  {
+   "id": "err",
+   "label": "エラー",
+   "kind": "sink",
+   "meta": {
+    "color": "#c0392b"
+   }
+  }
+ ],
+ "edges": [
+  {
+   "from": "support",
+   "to": "cache",
+   "qty": 30,
+   "day": 0,
+   "meta": {
+    "dayLabel": "今日"
+   }
+  },
+  {
+   "from": "support",
+   "to": "model",
+   "qty": 12,
+   "day": 0,
+   "meta": {
+    "dayLabel": "今日"
+   }
+  },
+  {
+   "from": "portal",
+   "to": "cache",
+   "qty": 20,
+   "day": 0,
+   "meta": {
+    "dayLabel": "今日"
+   }
+  },
+  {
+   "from": "portal",
+   "to": "model",
+   "qty": 8,
+   "day": 0,
+   "meta": {
+    "dayLabel": "今日"
+   }
+  },
+  {
+   "from": "api",
+   "to": "cache",
+   "qty": 10,
+   "day": 0,
+   "meta": {
+    "dayLabel": "今日"
+   }
+  },
+  {
+   "from": "api",
+   "to": "model",
+   "qty": 20,
+   "day": 0,
+   "meta": {
+    "dayLabel": "今日"
+   }
+  },
+  {
+   "from": "cache",
+   "to": "ok",
+   "qty": 58,
+   "day": 0,
+   "meta": {
+    "dayLabel": "今日"
+   }
+  },
+  {
+   "from": "cache",
+   "to": "err",
+   "qty": 2,
+   "day": 0,
+   "meta": {
+    "dayLabel": "今日"
+   }
+  },
+  {
+   "from": "model",
+   "to": "ok",
+   "qty": 34,
+   "day": 0,
+   "meta": {
+    "dayLabel": "今日"
+   }
+  },
+  {
+   "from": "model",
+   "to": "err",
+   "missing": "unknown",
+   "day": 0,
+   "meta": {
+    "dayLabel": "今日"
+   }
+  },
+  {
+   "from": "support",
+   "to": "cache",
+   "qty": 18,
+   "day": 1,
+   "meta": {
+    "dayLabel": "今週（平均）"
+   }
+  },
+  {
+   "from": "support",
+   "to": "model",
+   "qty": 17,
+   "day": 1,
+   "meta": {
+    "dayLabel": "今週（平均）"
+   }
+  },
+  {
+   "from": "portal",
+   "to": "cache",
+   "qty": 33,
+   "day": 1,
+   "meta": {
+    "dayLabel": "今週（平均）"
+   }
+  },
+  {
+   "from": "portal",
+   "to": "model",
+   "qty": 7,
+   "day": 1,
+   "meta": {
+    "dayLabel": "今週（平均）"
+   }
+  },
+  {
+   "from": "api",
+   "to": "cache",
+   "qty": 15,
+   "day": 1,
+   "meta": {
+    "dayLabel": "今週（平均）"
+   }
+  },
+  {
+   "from": "api",
+   "to": "model",
+   "qty": 10,
+   "day": 1,
+   "meta": {
+    "dayLabel": "今週（平均）"
+   }
+  },
+  {
+   "from": "cache",
+   "to": "ok",
+   "qty": 63,
+   "day": 1,
+   "meta": {
+    "dayLabel": "今週（平均）"
+   }
+  },
+  {
+   "from": "cache",
+   "to": "err",
+   "qty": 3,
+   "day": 1,
+   "meta": {
+    "dayLabel": "今週（平均）"
+   }
+  },
+  {
+   "from": "model",
+   "to": "ok",
+   "qty": 28,
+   "day": 1,
+   "meta": {
+    "dayLabel": "今週（平均）"
+   }
+  },
+  {
+   "from": "model",
+   "to": "err",
+   "missing": "unknown",
+   "day": 1,
+   "meta": {
+    "dayLabel": "今週（平均）"
+   }
+  }
+ ]
+}
