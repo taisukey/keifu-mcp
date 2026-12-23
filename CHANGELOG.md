@@ -1,5 +1,23 @@
 # Changelog
 
+## Unreleased
+
+- Prototype tool `quick`: the minimal front door. Hand over
+  data — a parent-child table as `text`, or a keifu JSON
+  dataset as `data` — and the server profiles it, lets
+  `propose` rank the family's views for its shape, draws the
+  chart, measures it with `render_check`, and returns the
+  picture together with the chosen view, its reasons, the
+  measurement findings and the generated keifu JSON itself as
+  a receipt. The picture drawn is the sheet, the one view this
+  server renders; when the chosen view is another, the answer
+  names where it is drawn and the receipt is its input. An
+  ambiguous table returns the mapping proposal and stops —
+  `quick` takes no mapping; `sheet_from_table` remains the
+  explicit entrance. A dataset with no nodes returns
+  `propose`'s no-fit, naming what is missing. Under review as
+  a prototype; not yet in a numbered release.
+
 ## 0.7.0 (2026-12-23)
 
 - New tool `propose`: the consultation layer. Describe a data
