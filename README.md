@@ -12,11 +12,16 @@ Agents ask the lineage instead of driving a screen.
 keifu declares a lineage — a bill of materials, a family tree, a
 dependency graph — as one JSON file. keifu-tui lets a human check it in
 the terminal. keifu-mcp opens the same data to AI agents through the
-Model Context Protocol: seventeen tools — eleven read-only questions,
+Model Context Protocol: nineteen tools — eleven read-only questions,
 answers with evidence (depth and the edges they came through), two
 text renders, a three-tool table entrance that turns a parent-child
-table into a chart, and a transcript entrance that does the same for
-a meeting transcript. No write verbs, no screen driving.
+table into a chart, a transcript entrance that does the same for
+a meeting transcript, a consultation tool that ranks the family's
+views for a described data profile before anything is drawn, and a
+render check that measures the drawn chart itself. The family's
+published sample sheets are served as MCP resources, so an arriving
+agent has worked examples, not just the grammar. No write verbs,
+no screen driving.
 
 ## Try it
 
@@ -60,6 +65,8 @@ their own config shape.
 | `sheet_from_table` | `text` or `file`, `mapping` (optional), `sheet` (optional) | A parent-child table (CSV/TSV, or an .xlsx/.sqlite file) as a chart, in one call |
 | `from_table` | `text` or `file`, `mapping` (optional), `sheet` (optional) | A parent-child table converted to keifu JSON, with its issues |
 | `render` | — | The loaded lineage as a chart (PNG, SVG, Mermaid) |
+| `render_check` | — | Measurements of the chart itself: an edge crossing a node it does not touch, an edge label landing on a node, a label running off the canvas |
+| `propose` | `nodes`, `edges`, `qty` / `missing_qty` / `days` / `depth` / `roots` / `revisions` / `goal` (optional) | The family's views ranked for a described data profile, each with reasons, the ruled-out views with theirs, and a draft grammar for the top candidate |
 | `from_transcript` | `text` or `file`, `title` (optional) | A meeting transcript (WebVTT/SRT, as exported by Zoom, Meet or Teams) converted to keifu JSON, with its issues |
 
 The data file is validated on startup: duplicate ids, dangling edges
@@ -68,6 +75,50 @@ Nothing is repaired silently, and nothing can be written through
 these tools. List answers are paged (`limit`/`offset`, default limit
 200, with `total` and `truncated` in the answer), and `diff` only
 reads files inside the served data file's directory.
+
+## Before and after the drawing
+
+Two tools face the agent on either side of `render`:
+
+- `propose` is the consultation before: describe the shape of
+  data you hold — how many nodes and edges, whether the edges
+  carry quantities, whether some quantities are undecided,
+  whether the data carries days, how deep it runs, how many
+  revisions exist — and it ranks the family's views (sheet, tree,
+  cards, matrix, flow, sankey, diff) for that shape. Every
+  candidate carries its reasons; views the profile rules out are
+  named with theirs; the top candidate comes with a draft keifu
+  grammar, a template showing the features that view leans on.
+  The rules are deterministic and read only the profile — no data
+  is read, nothing is drawn, and when no view fits the answer
+  says so and names what is missing.
+- `render_check` is the measurement after: the `issues` list
+  checks the data and the grammar, but some things only a picture
+  shows — an edge whose line crosses a node that is neither its
+  parent nor its child, an edge label that lands on a node, a
+  label that runs off the canvas. `render_check` measures the
+  chart `render` would draw, using the renderer's own layout and
+  text-width estimate, and returns the findings as structured
+  data. An empty list means the picture is clean.
+
+## Resources: the samples, open to agents
+
+The family's sample sheets were published for people, as pages.
+They are also MCP resources here, so an agent can read a worked
+example before writing grammar of its own. All of them are
+fictional; each resource's description names the view it
+demonstrates, the grammar features it shows, and the published
+sample its data comes from.
+
+| Resource | What it demonstrates |
+|---|---|
+| `keifu://samples/parts` | A small bill of materials — qty roll-up, kinds, groups, part codes |
+| `keifu://samples/coffee` | One cup of coffee back to the cherry — life-unit amounts in meta, labelled edges |
+| `keifu://samples/camp-gear` | Camp gear weighed in grams — qty towards a unit node, one `missing` (unweighed) edge |
+| `keifu://samples/meeting-ledger` | A meeting ledger — events and days, decision-carrying edges |
+| `keifu://samples/flow` | A support desk's request flow — qty and day sets on edges, for the Flow view |
+| `keifu://samples/fridge` | The contents of a fridge — a plain three-level nesting, no quantities |
+| `keifu://grammar` | The keifu grammar as this server speaks it (the repo's skill document) |
 
 ## From a table: the first sheet
 
@@ -196,7 +247,7 @@ One grammar, several readers. The readers now include agents.
 
 ```sh
 npm install
-npm test        # node --test (71 tests: stdio round trips, workbook fixtures, HTTP probes)
+npm test        # node --test (93 tests: stdio round trips, workbook fixtures, HTTP probes)
 ```
 
 The query engine dependency is `@taisukey/keifu-tui`, imported

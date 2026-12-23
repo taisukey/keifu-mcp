@@ -1,5 +1,30 @@
 # Changelog
 
+## Unreleased
+
+- New tool `propose`: the consultation layer. Describe a data
+  profile (node/edge counts, quantities or not, undecided
+  quantities, days, depth, revisions) and the answer ranks the
+  family's views for that shape — each candidate with its
+  reasons, the ruled-out views with theirs, and a draft keifu
+  grammar for the top candidate. Deterministic rules over the
+  profile; no data is read and nothing is drawn. When no view
+  fits, the answer says so and names what is missing.
+- New tool `render_check`: the measurement layer. Where the
+  issues list checks the data, this checks the drawn chart —
+  an edge whose line crosses a node that is neither its parent
+  nor its child, an edge label that lands on a node, a label
+  that runs off the canvas — measured with the renderer's own
+  layout and text-width estimate, returned as structured
+  findings.
+- The family's published sample sheets are now MCP resources
+  (`resources/list` / `resources/read`): six fictional datasets
+  (parts, coffee, camp gear, a meeting ledger, a request flow,
+  a fridge) extracted from the family's own published samples,
+  plus `keifu://grammar`, the grammar as this server speaks it.
+  The server now advertises the resources capability alongside
+  tools.
+
 ## 0.6.0 (2026-12-22)
 
 - New tool `from_transcript`: a meeting transcript in WebVTT or

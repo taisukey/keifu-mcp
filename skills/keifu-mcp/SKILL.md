@@ -1,6 +1,6 @@
 ---
 name: keifu-mcp
-description: Let an AI agent ask questions of keifu lineage data (parts/BOM, revisions, family or school lineages) through the Model Context Protocol, using the keifu-mcp server — sixteen tools over stdio: eleven read-only questions (ancestors, descendants, path, node, search, roots, leaves, stats, where_used, qty, diff) with answers that carry their evidence, two text renders (to_mermaid, to_dot), and a table entrance (sheet_from_table, from_table, render) that turns a parent-child CSV/TSV into a chart held in the session only. Use when the user wants an MCP client (Claude Code, Cursor, Opencode, or another agent) to query a lineage JSON file, check where a part is used, roll up quantities, diff two lineage files, or turn a parent-child table into a lineage chart — without driving a screen and with no write access.
+description: Let an AI agent ask questions of keifu lineage data (parts/BOM, revisions, family or school lineages) through the Model Context Protocol, using the keifu-mcp server — nineteen tools over stdio: eleven read-only questions (ancestors, descendants, path, node, search, roots, leaves, stats, where_used, qty, diff) with answers that carry their evidence, two text renders (to_mermaid, to_dot), a table entrance (sheet_from_table, from_table, render) that turns a parent-child CSV/TSV into a chart held in the session only, a transcript entrance (from_transcript), a consultation tool (propose) that ranks the family's views for a described data profile, and a render check (render_check) that measures the drawn chart; the family's published sample sheets are also served as MCP resources. Use when the user wants an MCP client (Claude Code, Cursor, Opencode, or another agent) to query a lineage JSON file, check where a part is used, roll up quantities, diff two lineage files, turn a parent-child table into a lineage chart, or ask which view fits data they hold — without driving a screen and with no write access.
 ---
 
 # keifu-mcp
@@ -9,11 +9,16 @@ keifu-mcp is an MCP server for [keifu](https://github.com/taisukey/keifu)
 lineage data. keifu declares a lineage — a bill of materials, a
 family tree, a dependency graph — as one JSON file. keifu-tui lets
 a human check it in the terminal; keifu-mcp opens the same data to
-AI agents through the Model Context Protocol: sixteen tools —
+AI agents through the Model Context Protocol: nineteen tools —
 eleven read-only questions, answers with evidence (depth and the
-edges they came through), two text renders, and a table entrance
-that turns a parent-child table into a chart. No write verbs,
-no screen driving.
+edges they came through), two text renders, a table entrance
+that turns a parent-child table into a chart, a transcript
+entrance, a consultation tool that ranks the family's views for
+a described data profile before anything is drawn, and a render
+check that measures the drawn chart itself. The family's
+published sample sheets are served as MCP resources, so an
+arriving agent has worked examples, not just the grammar.
+No write verbs, no screen driving.
 
 The query engine is `@taisukey/keifu-tui`'s `/core`; the MCP
 transport is hand-rolled newline-delimited JSON-RPC 2.0 over stdio
@@ -88,6 +93,17 @@ that file's directory.
 | `sheet_from_table` | `text` or `file`, `mapping` (optional) | A parent-child table (CSV/TSV) as a chart, in one call: PNG, SVG, issues, JSON, Mermaid |
 | `from_table` | `text` or `file`, `mapping` (optional) | A parent-child table converted to keifu JSON, with its issues |
 | `render` | — | The loaded lineage as a chart (PNG, SVG, Mermaid) |
+| `render_check` | — | Measurements of the chart itself: edges crossing untouched nodes, labels landing on nodes, labels off the canvas |
+| `propose` | `nodes`, `edges`, and shape flags (optional) | The family's views ranked for a described data profile, with reasons and a draft grammar for the top candidate |
+| `from_transcript` | `text` or `file`, `title` (optional) | A meeting transcript (WebVTT/SRT) converted to keifu JSON, with its issues |
+
+The sample sheets are resources, not tools: `resources/list`
+names six fictional datasets (a bill of materials, a cup of
+coffee's lineage, camp gear in grams, a meeting ledger, a
+request flow, a fridge's contents) and `keifu://grammar`, the
+grammar as this server speaks it. Read one with `resources/read`
+before writing grammar of your own, when an example would settle
+the shape faster than the spec.
 
 A converted table is held in the session only, under the file
 name `(session table)`, and becomes the default for follow-up
@@ -140,7 +156,7 @@ tools read:
 
 ## Common mistakes
 
-- **Expecting a write tool.** There are sixteen tools and none
+- **Expecting a write tool.** There are nineteen tools and none
   of them writes to disk; the table tools keep their conversion
   in the session only. An agent that needs to change the lineage
   must say so outside this server.
