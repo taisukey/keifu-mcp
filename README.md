@@ -19,7 +19,7 @@ Agents ask the lineage instead of driving a screen.
 
 - **A table becomes a picture in one step** — paste a parent–child table (CSV/TSV, or an Excel `.xlsx` / SQLite file) and say: *"Turn this table into a lineage chart."* You get back a PNG, the SVG, and the data as keifu JSON. The same conversion runs in the browser as a [worked sample](https://taisukey.github.io/keifu/sample-convert.en.html).
 - **A meeting transcript becomes a picture** — drop in a WebVTT/SRT file from Zoom, Meet or Teams and say: *"Chart this meeting, in order."* Each utterance becomes a node, and the silences stay on the edges between them. The same transcripts also play back as speech balloons in the [keifu-balloon demo](https://taisukey.github.io/keifu-balloon/index.en.html).
-  ![The same meeting transcript, played back as speech balloons in keifu-balloon](assets/balloon-playback.gif)
+  ![The same meeting transcript, played back as speech balloons in keifu-balloon](assets/balloon-playback.en.gif)
 - **Ask the lineage, get answers with evidence** — *"Where is this part used?"*, *"How many do we need in total?"*, *"What changed between these two revisions?"* Answers name the depth and the edges they came through.
 - **Not sure which view fits? Ask first** — `propose` ranks the family's views (sheet, tree, cards, matrix, flow, sankey, diff) for your data's shape, with reasons, and adds a draft grammar for the top pick.
 - **Have the finished picture measured** — `render_check` reports what only the picture shows: an edge crossing a node it does not touch, a label landing on a node, a label running off the canvas. An empty list means the picture is clean.
