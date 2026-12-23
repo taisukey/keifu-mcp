@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.7.0 (2026-12-23)
 
 - New tool `propose`: the consultation layer. Describe a data
   profile (node/edge counts, quantities or not, undecided
