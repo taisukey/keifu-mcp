@@ -19,6 +19,13 @@
  * (.xlsx) or SQLite (.sqlite/.db), read by keifu-workbook.mjs with no
  * added dependency (a minimal zip/XML reader; the built-in
  * node:sqlite, opened read-only).
+ * Three layers face the agent before and after the drawing: propose
+ * (keifu-propose.mjs) ranks the family's views for a described data
+ * profile before anything is drawn; render_check (keifu-check.mjs)
+ * measures the drawn chart itself — crossings and label collisions
+ * the grammar check cannot see; and the family's published sample
+ * sheets are served as MCP resources (keifu-resources.mjs), so an
+ * arriving agent has worked examples, not just the grammar.
  * With --http the same tools are served over MCP Streamable HTTP,
  * bound to localhost by default. Remote mode is stricter in two
  * ways. Files: reads are confined to an explicitly configured
@@ -41,6 +48,9 @@ import { convertTable, MAX_TEXT_CHARS, MAX_FILE_BYTES } from "./keifu-table.mjs"
 import { convertTranscript, MAX_TRANSCRIPT_CHARS, MAX_TRANSCRIPT_BYTES } from "./keifu-transcript.mjs";
 import { readXlsx, readSqlite, rowsToCsv } from "./keifu-workbook.mjs";
 import { renderChart } from "./keifu-render.mjs";
+import { propose } from "./keifu-propose.mjs";
+import { checkChart } from "./keifu-check.mjs";
+import { listResources, readResource } from "./keifu-resources.mjs";
 
 const { loadData, validate, formatProblems, runQuery, runDiff, QUERY_VERBS } = core;
 
@@ -302,6 +312,36 @@ tools.push(
     inputSchema: { type: "object", properties: { ...FILE_PROP } },
   },
   {
+    name: "render_check",
+    description: "Measure the chart render would draw, and report what only the picture shows: an edge whose line crosses a node that is " +
+      "neither its parent nor its child, an edge label that lands on a node, an edge label that runs off the canvas. " +
+      "Findings carry the measured geometry (the renderer's own layout and text-width estimate); an empty findings list means the picture is clean. " +
+      "This checks the drawing, where the issues list in render checks the data.",
+    inputSchema: { type: "object", properties: { ...FILE_PROP } },
+  },
+  {
+    name: "propose",
+    description: "Consult before drawing: describe your data's shape (counts, whether edges carry quantities, whether quantities are undecided, " +
+      "whether the data carries days, its depth, how many revisions exist) and get back the family's views ranked for that shape — each with its reasons, " +
+      "the views the profile rules out with their reasons, and a draft keifu grammar for the top candidate to refine. " +
+      "Deterministic rules over the profile; no data is read and nothing is drawn. When no view fits, the answer says so and names what is missing.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        goal: { type: "string", description: "What you want to show, in your own words. Carried into the answer; the ranking rules read the structured fields." },
+        nodes: { type: "integer", minimum: 0, description: "How many nodes the data has." },
+        edges: { type: "integer", minimum: 0, description: "How many edges the data has." },
+        qty: { type: "boolean", description: "True when edges carry quantities (a count, a weight, an amount)." },
+        missing_qty: { type: "boolean", description: "True when some quantities are not decided yet (the grammar's missing)." },
+        days: { type: "boolean", description: "True when the data carries days or dates (a time dimension)." },
+        depth: { type: "integer", minimum: 0, description: "The longest parent-to-leaf chain, if known." },
+        roots: { type: "integer", minimum: 1, description: "How many roots (parentless nodes), if known." },
+        revisions: { type: "integer", minimum: 1, default: 1, description: "How many revisions of the data exist to compare. 2 or more makes diff a candidate." },
+      },
+      required: ["nodes", "edges"],
+    },
+  },
+  {
     name: "from_transcript",
     description: "Convert a meeting transcript (WebVTT or SRT, as exported by Zoom, Meet or Teams) to keifu JSON: " +
       "the meeting as root, each utterance a node labelled with its speaker, consecutive utterances chained with \"next\" edges " +
@@ -548,7 +588,7 @@ function makeHandler(send, session) {
         protocolVersion: SUPPORTED_PROTOCOLS.includes(asked)
           ? asked
           : SUPPORTED_PROTOCOLS[SUPPORTED_PROTOCOLS.length - 1],
-        capabilities: { tools: {} },
+        capabilities: { tools: {}, resources: {} },
         serverInfo: { name: "keifu-mcp", version: VERSION },
       });
     } else if (method === "notifications/initialized" || method === "notifications/cancelled") {
@@ -557,6 +597,14 @@ function makeHandler(send, session) {
       reply(id, {});
     } else if (method === "tools/list") {
       reply(id, { tools });
+    } else if (method === "resources/list") {
+      reply(id, { resources: listResources() });
+    } else if (method === "resources/read") {
+      try {
+        reply(id, { contents: [readResource(params?.uri)] });
+      } catch (e) {
+        fail(id, -32602, e.message);
+      }
     } else if (method === "tools/call") {
       try {
         const out = await callTool(session, params?.name, params?.arguments);
@@ -772,9 +820,22 @@ async function callTool(session, name, args = {}) {
   if (name === "sheet_from_table") return sheetFromTable(session, args);
   if (name === "from_table") return fromTable(session, args);
   if (name === "from_transcript") return fromTranscript(session, args);
+  // propose consults on a profile alone: no served file is read,
+  // so it answers even before the caller has data in keifu form.
+  if (name === "propose") return JSON.stringify(propose(args));
   if (name === "render") {
     const { data } = pickFile(session, args);
     return chartContent(data, validate(data), { tool: "render" });
+  }
+  if (name === "render_check") {
+    const { data } = pickFile(session, args);
+    const findings = checkChart(data);
+    return JSON.stringify({
+      schema: 1, tool: "render_check",
+      status: findings.length ? "findings" : "ok",
+      nodes: data.nodes.length, edges: data.edges.length,
+      findings,
+    });
   }
   const { data, dir: servedDir } = pickFile(session, args);
   if (name === "to_mermaid") return toMermaid(data);

@@ -15,8 +15,8 @@
  * is not imported (seat separation).
  */
 
-const FONT_SIZE = 13;
-const BOX_H = 30;
+export const FONT_SIZE = 13;
+export const BOX_H = 30;
 const PAD_X = 11;
 const GAP_X = 24;
 const GAP_Y = 48;
@@ -45,6 +45,15 @@ export function textWidth(s) {
 const escXml = (t) => String(t ?? "")
   .replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;")
   .replace(/"/g, "&quot;");
+
+/** The label drawn on an edge: a missing qty by its reason, a qty
+ *  other than 1 as "xN", otherwise nothing. Shared with the
+ *  post-render check (keifu-check.mjs), which measures the same
+ *  label this renderer draws. */
+export function edgeLabel(e) {
+  const q = Number(e.qty);
+  return e.missing ? `? (${e.missing})` : Number.isFinite(q) && q !== 1 ? `x${q}` : "";
+}
 
 /** Layered positions: Map id -> { x, y, depth, w } (x/y = box centre /
  *  top), plus the canvas size. Deterministic for a given input. */
@@ -128,8 +137,7 @@ export function renderSvg(data) {
     const a = pos.get(e.from), b = pos.get(e.to);
     if (!a || !b) continue;
     out.push(`<line x1="${cx(e.from)}" y1="${a.y + BOX_H}" x2="${cx(e.to)}" y2="${b.y - 2}" stroke="#78716c" stroke-width="1.2" marker-end="url(#arr)"/>`);
-    const q = Number(e.qty);
-    const lab = e.missing ? `? (${e.missing})` : Number.isFinite(q) && q !== 1 ? `x${q}` : "";
+    const lab = edgeLabel(e);
     if (lab) {
       const mx = (cx(e.from) + cx(e.to)) / 2, my = (a.y + BOX_H + b.y) / 2;
       out.push(`<text x="${mx + 4}" y="${my}" font-size="11" fill="#b45309" font-family="sans-serif">${escXml(lab)}</text>`);
