@@ -26,6 +26,11 @@
  * the grammar check cannot see; and the family's published sample
  * sheets are served as MCP resources (keifu-resources.mjs), so an
  * arriving agent has worked examples, not just the grammar.
+ * Findings and issues are returned with the scene they are about
+ * (keifu-scene.mjs) — the smallest piece of the caller's data
+ * that shows them, drawable on its own — and a check whose
+ * layout the data itself breaks answers "undecided" with its
+ * reasons instead of fabricating a verdict.
  * With --http the same tools are served over MCP Streamable HTTP,
  * bound to localhost by default. Remote mode is stricter in two
  * ways. Files: reads are confined to an explicitly configured
@@ -49,7 +54,8 @@ import { convertTranscript, MAX_TRANSCRIPT_CHARS, MAX_TRANSCRIPT_BYTES } from ".
 import { readXlsx, readSqlite, rowsToCsv } from "./keifu-workbook.mjs";
 import { renderChart } from "./keifu-render.mjs";
 import { propose } from "./keifu-propose.mjs";
-import { checkChart } from "./keifu-check.mjs";
+import { checkChart, layoutBreakingProblems } from "./keifu-check.mjs";
+import { sceneForFinding, sceneForProblem } from "./keifu-scene.mjs";
 import { listResources, readResource } from "./keifu-resources.mjs";
 
 const { loadData, validate, formatProblems, runQuery, runDiff, QUERY_VERBS } = core;
@@ -325,7 +331,11 @@ tools.push(
     name: "render_check",
     description: "Measure the chart render would draw, and report what only the picture shows: an edge whose line crosses a node that is " +
       "neither its parent nor its child, an edge label that lands on a node, an edge label that runs off the canvas. " +
-      "Findings carry the measured geometry (the renderer's own layout and text-width estimate); an empty findings list means the picture is clean. " +
+      "Findings carry the measured geometry (the renderer's own layout and text-width estimate) and the scene each finding is about — " +
+      "the smallest piece of the data containing the flagged edge and node, ancestors included, drawable on its own to replay the finding. " +
+      "An empty findings list means the picture is clean. " +
+      "When the data itself breaks the layout the measurement stands on (a duplicated id, a cycle), the answer's status is \"undecided\" " +
+      "and carries the reasons instead of a verdict: a judgement the data cannot support is not fabricated. " +
       "This checks the drawing, where the issues list in render checks the data.",
     inputSchema: { type: "object", properties: { ...FILE_PROP } },
   },
@@ -439,6 +449,15 @@ function issueText(p) {
   return JSON.stringify(p);
 }
 
+/** One issue as the answers carry it: its kind, its text, and
+ *  the scene it is about (keifu-scene.mjs) when the problem has
+ *  one — the counterexample as data, so the reader can draw it
+ *  instead of taking the check's word for it. */
+function issueAnswer(data, p) {
+  const scene = sceneForProblem(data, p);
+  return { kind: p.kind, text: issueText(p), ...(scene ? { scene } : {}) };
+}
+
 /** Convert the caller's table and hold the result as the session's
  *  default lineage. Returns { conv, problems, source } or { proposal }
  *  (the proposal carries the source block too, so the caller learns
@@ -464,7 +483,7 @@ async function chartContent(data, problems, extra = {}) {
     status: "ok",
     nodes: data.nodes.length,
     edges: data.edges.length,
-    issues: problems.map((p) => ({ kind: p.kind, text: issueText(p) })),
+    issues: problems.map((p) => issueAnswer(data, p)),
     ...extra,
     ...(pngNote ? { png_note: pngNote } : {}),
   };
@@ -525,7 +544,7 @@ async function fromTable(session, args) {
     status: "ok",
     nodes: conv.data.nodes.length,
     edges: conv.data.edges.length,
-    issues: problems.map((p) => ({ kind: p.kind, text: issueText(p) })),
+    issues: problems.map((p) => issueAnswer(conv.data, p)),
     mapping: conv.mappingUsed,
     warnings: conv.warnings,
     source,
@@ -586,7 +605,7 @@ function fromTranscript(session, args) {
     nodes: conv.data.nodes.length,
     edges: conv.data.edges.length,
     speakers: conv.speakers,
-    issues: problems.map((p) => ({ kind: p.kind, text: issueText(p) })),
+    issues: problems.map((p) => issueAnswer(conv.data, p)),
     warnings: conv.warnings,
     held_as: SESSION_FILE,
   };
@@ -863,7 +882,19 @@ async function callTool(session, name, args = {}) {
   }
   if (name === "render_check") {
     const { data } = pickFile(session, args);
-    const findings = checkChart(data);
+    // The measurement stands on the layout, and the layout stands
+    // on the grammar: when the data breaks the layout itself, the
+    // honest answer is "undecided" with the reasons, not a verdict
+    // measured on a picture the rules never defined.
+    const breaking = layoutBreakingProblems(validate(data));
+    if (breaking.length)
+      return JSON.stringify({
+        schema: 1, tool: "render_check",
+        status: "undecided",
+        nodes: data.nodes.length, edges: data.edges.length,
+        reasons: breaking.map((p) => issueAnswer(data, p)),
+      });
+    const findings = checkChart(data).map((f) => ({ ...f, scene: sceneForFinding(data, f) }));
     return JSON.stringify({
       schema: 1, tool: "render_check",
       status: findings.length ? "findings" : "ok",

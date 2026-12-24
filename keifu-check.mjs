@@ -23,6 +23,12 @@
  * measurement. Text widths use the renderer's estimate (a wide
  * glyph is one em, the rest 0.56 em) — findings are stated in
  * those terms, as estimates, never as font truth.
+ *
+ * The measurement also knows when it cannot stand: when the data
+ * breaks the layout it measures (layoutBreakingProblems below),
+ * render_check answers "undecided" with the reasons instead of a
+ * verdict — the checking side of the grammar's missing. A
+ * judgement the data cannot support is not fabricated.
  */
 import { layoutChart, textWidth, edgeLabel, FONT_SIZE, BOX_H } from "./keifu-render.mjs";
 
@@ -100,4 +106,19 @@ export function checkChart(data) {
     }
   }
   return findings;
+}
+
+/** The validate() problems that break the layout the measurement
+ *  stands on. A duplicated id makes two nodes share one box in
+ *  the layout's maps, so no measurement can say which node it
+ *  measured; a cycle's nodes sit on a fallback layer the grammar
+ *  does not define, so their depths — and every crossing or
+ *  label position derived from them — are not the data's. When
+ *  either is present, render_check returns these as the reasons
+ *  for an "undecided" answer instead of findings. A dangling
+ *  edge is deliberately not here: it has no geometry, the drawn
+ *  rest still measures as drawn, and the problem itself is
+ *  issues() territory, already reported. */
+export function layoutBreakingProblems(problems) {
+  return problems.filter((p) => p.kind === "duplicate-id" || p.kind === "cycle");
 }

@@ -57,7 +57,7 @@ This skill is the advisor; the server only executes. Before calling a drawing to
 - **When the view is unclear, ask `propose` first.** Pass the data profile; it ranks the family's views with reasons and drafts the grammar for the top candidate. Follow the ranking, or say plainly why you are departing from it.
 - **Choose the entrance by the data, not by habit.** A parent–child table (CSV/TSV, Excel, SQLite) goes to `sheet_from_table`; a meeting transcript (WebVTT/SRT) goes to `from_transcript`; an existing keifu JSON is loaded and drawn with `render`, or questioned directly.
 - **Two paths from a proposal.** If the sheet answers the question, `sheet_from_table` is the whole trip: table or dataset in, picture and the keifu JSON receipt back. If `propose` ranks a quantity-weighted view first (flow, sankey), that picture is drawn in the keifu browser viewer — hand it the receipt, the generated keifu JSON, as its input. The server never claims a view it did not draw.
-- **After drawing, run `render_check`** and report its findings in plain words — an edge crossing a node it does not touch, a label on a node, a label off the canvas. An empty list means the picture is clean; say that too.
+- **After drawing, run `render_check`** and report its findings in plain words — an edge crossing a node it does not touch, a label on a node, a label off the canvas. An empty list means the picture is clean; say that too. Each finding carries the scene it is about — the smallest piece of the data that shows it, drawable on its own; lean on that scene when a finding needs showing, not just saying. If the status is "undecided", the data itself breaks the layout the check stands on (a duplicated id, a cycle): report that the check could not judge and give its reasons — do not call the picture clean or broken. The issues lists carry scenes the same way.
 - **When the shape is unfamiliar, read an example first.** Pull the closest sample (`resources/read` on a `keifu://samples/…` URI) or `keifu://grammar` before writing grammar of your own.
 
 Honesty rules the advisor holds:
@@ -125,7 +125,7 @@ that file's directory.
 | `sheet_from_table` | `text` or `file`, `mapping` (optional) | A parent-child table (CSV/TSV) as a chart, in one call: PNG, SVG, issues, JSON, Mermaid |
 | `from_table` | `text` or `file`, `mapping` (optional) | A parent-child table converted to keifu JSON, with its issues |
 | `render` | — | The loaded lineage as a chart (PNG, SVG, Mermaid) |
-| `render_check` | — | Measurements of the chart itself: edges crossing untouched nodes, labels landing on nodes, labels off the canvas |
+| `render_check` | — | Measurements of the chart itself: edges crossing untouched nodes, labels landing on nodes, labels off the canvas; each finding carries its scene, and a layout the data breaks answers "undecided" with reasons |
 | `propose` | `nodes`, `edges`, and shape flags (optional) | The family's views ranked for a described data profile, with reasons and a draft grammar for the top candidate |
 | `from_transcript` | `text` or `file`, `title` (optional) | A meeting transcript (WebVTT/SRT) converted to keifu JSON, with its issues |
 

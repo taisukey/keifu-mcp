@@ -2,6 +2,22 @@
 
 ## Unreleased
 
+- Findings and issues now carry the scene they are about: the
+  smallest piece of the caller's data containing the flagged
+  edge, node or problem (ancestors included, so the layered
+  layout assigns the same depths), returned as keifu data that
+  can be drawn on its own — the counterexample replayed, not
+  just named. `render_check` findings, the reasons below, and
+  the issues lists of `render`, `sheet_from_table`,
+  `from_table` and `from_transcript` all carry it.
+- `render_check` answers "undecided" when the data itself
+  breaks the layout the measurement stands on — a duplicated
+  id (two nodes sharing one box in the layout) or a cycle
+  (depths the grammar does not define). The answer carries
+  the reasons instead of findings: a judgement the data
+  cannot support is not fabricated. The checking side of the
+  grammar's `missing`. A dangling edge does not trigger it:
+  it has no geometry, and the drawn rest still measures.
 - Prototype tool `quick` (the minimal front door) was
   withdrawn on 2026-12-23, after a design review and before
   any release: the server does not choose views. Its two

@@ -91,3 +91,83 @@ test("render_check answers over stdio: findings for a crossing file, ok for a cl
   assert.equal(cleanAnswer.status, "ok");
   assert.deepEqual(cleanAnswer.findings, []);
 });
+
+test("render_check findings carry the scene each finding is about", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "keifu-check-"));
+  const crossFile = join(dir, "cross.json");
+  writeFileSync(crossFile, JSON.stringify({ grammar: 1, ...CHAIN }));
+  const [res] = await rpc([
+    { jsonrpc: "2.0", id: 1, method: "tools/call", params: { name: "render_check", arguments: {} } },
+  ], crossFile);
+  const answer = JSON.parse(res.result.content[0].text);
+  assert.equal(answer.status, "findings");
+  assert.deepEqual(answer.findings[0].scene, CHAIN);
+});
+
+// Broken data never arrives as a served file (startup validation
+// refuses it); it arrives held in the session, handed to
+// sheet_from_table as "data". The undecided tests go that way:
+// hold the broken dataset, then render_check the session default.
+async function holdThenCheck(data) {
+  const requests = [
+    { jsonrpc: "2.0", id: 1, method: "tools/call", params: { name: "sheet_from_table", arguments: { data } } },
+    { jsonrpc: "2.0", id: 2, method: "tools/call", params: { name: "render_check", arguments: {} } },
+  ];
+  const [, check] = await rpc(requests, "examples/sample-parts.json");
+  return JSON.parse(check.result.content[0].text);
+}
+
+test("render_check answers undecided when a duplicated id breaks the layout", async () => {
+  const answer = await holdThenCheck({
+    nodes: [{ id: "a", label: "A1" }, { id: "a", label: "A2" }],
+    edges: [],
+  });
+  assert.equal(answer.status, "undecided");
+  assert.equal(answer.reasons.length, 1);
+  assert.equal(answer.reasons[0].kind, "duplicate-id");
+  assert.match(answer.reasons[0].text, /duplicate id: a appears 2 times/);
+  assert.deepEqual(answer.reasons[0].scene.nodes.map((n) => n.label), ["A1", "A2"]);
+  assert.ok(!("findings" in answer), "no verdict is fabricated alongside undecided");
+});
+
+test("render_check answers undecided when a cycle breaks the layout", async () => {
+  const answer = await holdThenCheck({
+    nodes: [{ id: "a", label: "A" }, { id: "b", label: "B" }],
+    edges: [{ from: "a", to: "b" }, { from: "b", to: "a" }],
+  });
+  assert.equal(answer.status, "undecided");
+  assert.equal(answer.reasons[0].kind, "cycle");
+  assert.deepEqual(answer.reasons[0].scene.nodes.map((n) => n.id), ["a", "b"]);
+  assert.equal(answer.reasons[0].scene.edges.length, 2);
+});
+
+test("a dangling edge alone does not make render_check undecided: the drawn rest still measures", async () => {
+  const answer = await holdThenCheck({
+    nodes: [{ id: "a", label: "A" }],
+    edges: [{ from: "a", to: "ghost", qty: 5 }],
+  });
+  assert.equal(answer.status, "ok");
+  assert.deepEqual(answer.findings, []);
+});
+
+test("sheet_from_table's issues carry the scene each problem is about", async () => {
+  const [res] = await rpc([
+    {
+      jsonrpc: "2.0", id: 1, method: "tools/call",
+      params: {
+        name: "sheet_from_table",
+        arguments: {
+          data: {
+            nodes: [{ id: "a", label: "A" }, { id: "b", label: "B" }],
+            edges: [{ from: "a", to: "b" }, { from: "b", to: "a" }],
+          },
+        },
+      },
+    },
+  ], "examples/sample-parts.json");
+  const summary = JSON.parse(res.result.content[1].text);
+  assert.equal(summary.issues.length, 1);
+  assert.equal(summary.issues[0].kind, "cycle");
+  assert.deepEqual(summary.issues[0].scene.nodes.map((n) => n.id), ["a", "b"]);
+  assert.equal(summary.issues[0].scene.edges.length, 2);
+});
