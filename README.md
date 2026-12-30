@@ -138,3 +138,5 @@ One grammar, several readers. The readers now include agents.
 ## License
 
 MIT
+
+Maintained by [Studio Tico](https://studiotico.com/).

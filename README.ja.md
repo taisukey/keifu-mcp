@@ -138,3 +138,5 @@ PST,RING,2,Piston ring
 ## ライセンス
 
 MIT
+
+保守は [Studio Tico](https://studiotico.com/) が行っています。
